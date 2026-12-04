@@ -11,7 +11,7 @@ from . import runner
 router = APIRouter(prefix="/api/stages", tags=["stages"])
 
 
-@router.get("")
+@router.get("", operation_id="stages_status")
 def list_stages(slug: str, episode: str | None = None) -> list[dict]:
     try:
         return runner.status(slug, episode)
@@ -19,7 +19,7 @@ def list_stages(slug: str, episode: str | None = None) -> list[dict]:
         raise HTTPException(404, str(e))
 
 
-@router.get("/review")
+@router.get("/review", operation_id="stages_review")
 def review_stage(slug: str, stage: str, episode: str | None = None, block: int = 1) -> dict:
     """The stage's current output and its validation — the screen to decide a retake."""
     if not stage or stage == "undefined":
@@ -56,7 +56,7 @@ class RetakeIn(BaseModel):
     episode_pages: int | None = None
 
 
-@router.post("/run")
+@router.post("/run", operation_id="stages_run")
 def run_stage(body: RunIn) -> dict:
     try:
         return runner.run(
@@ -70,7 +70,7 @@ def run_stage(body: RunIn) -> dict:
         raise HTTPException(503, str(e))
 
 
-@router.post("/retake")
+@router.post("/retake", operation_id="stages_retake")
 def retake_stage(body: RetakeIn) -> dict:
     """Re-run a stage, scoped. Same path as a run, with a note and a target."""
     if not (body.feedback.strip() or body.pages or body.ids or body.cuts):
@@ -95,7 +95,7 @@ class RetakeCutIn(BaseModel):
     feedback: str = ""
 
 
-@router.post("/retake-cut")
+@router.post("/retake-cut", operation_id="stages_retake_cut")
 def retake_cut(body: RetakeCutIn) -> dict:
     """Retake one cut: rewrite that panel's conti, then rebuild sheet+prompt for that page."""
     try:
@@ -120,7 +120,7 @@ class RetemplateIn(BaseModel):
     layout: dict
 
 
-@router.post("/retemplate")
+@router.post("/retemplate", operation_id="stages_retemplate")
 def retemplate(body: RetemplateIn) -> dict:
     """Swap a page's layout template and rebuild it (the conti is the source)."""
     try:
@@ -138,7 +138,7 @@ class PlanTemplateIn(BaseModel):
     template_id: str
 
 
-@router.post("/plan-template")
+@router.post("/plan-template", operation_id="stages_plan_template")
 def plan_template(body: PlanTemplateIn) -> dict:
     """Set a page's layout template in the episode plan (stage 5)."""
     try:
@@ -154,7 +154,7 @@ class OrchestrateIn(BaseModel):
     to_n: int = 9
 
 
-@router.post("/orchestrate")
+@router.post("/orchestrate", operation_id="stages_orchestrate")
 def orchestrate(body: OrchestrateIn) -> dict:
     """Run the whole table in order for one episode, stopping where a human must."""
     try:

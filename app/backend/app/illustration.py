@@ -96,7 +96,7 @@ class GenerateIn(BaseModel):
     art_style: str = "fkey_painterly"
 
 
-@router.post("/generate")
+@router.post("/generate", operation_id="illustration_generate")
 def generate_route(body: GenerateIn) -> dict:
     try:
         return generate(body.brief, canvas_tier=body.canvas_tier, art_style=body.art_style)

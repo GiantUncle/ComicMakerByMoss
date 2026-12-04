@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from . import bible, favorites, history, illustration, projects, providers, skills
 from .derive.router import router as derive_router
 from .stages.router import router as stages_router
+from fastapi_mcp import FastApiMCP
 
 app = FastAPI(title="ComicMaker", version="0.3.0")
 
@@ -37,6 +38,8 @@ app.include_router(derive_router)
 app.include_router(stages_router)
 app.include_router(illustration.router)
 app.include_router(favorites.router)
+# NOTE: the MCP mount lives at the bottom of this file, after the last
+# @app.* route — see MCP_MOUNT there.
 
 
 # ------------------------------------------------------------------- history
@@ -47,12 +50,12 @@ def _project_root(slug: str):
     return root
 
 
-@app.get("/api/projects/{slug}/history")
+@app.get("/api/projects/{slug}/history", operation_id="projects_history_list")
 def list_history(slug: str, stage: str | None = None) -> list[dict]:
     return history.list_snapshots(_project_root(slug), stage)
 
 
-@app.post("/api/projects/{slug}/history/{sid}/restore")
+@app.post("/api/projects/{slug}/history/{sid}/restore", operation_id="projects_history_restore")
 def restore_history(slug: str, sid: str) -> dict:
     try:
         return history.restore(_project_root(slug), sid)
@@ -60,7 +63,7 @@ def restore_history(slug: str, sid: str) -> dict:
         raise HTTPException(404, f"no snapshot {sid}")
 
 
-@app.get("/api/info")
+@app.get("/api/info", operation_id="api_info")
 def info() -> dict:
     return {
         "ok": True,
@@ -72,7 +75,7 @@ def info() -> dict:
     }
 
 
-@app.get("/api/health")
+@app.get("/api/health", operation_id="api_health")
 def health() -> dict:
     """Is this install ready to draw a page? The UI asks before showing stages."""
     pf = skills.preflight()
@@ -84,12 +87,12 @@ def health() -> dict:
 
 
 # --------------------------------------------------------------------- skills
-@app.get("/api/skills")
+@app.get("/api/skills", operation_id="skills_list")
 def list_skills() -> list[dict]:
     return [a.__dict__ for a in skills.list_assets()]
 
 
-@app.get("/api/skills/asset")
+@app.get("/api/skills/asset", operation_id="skills_get_asset")
 def get_skill(path: str) -> dict:
     try:
         return skills.read_asset(path)
@@ -101,7 +104,7 @@ class SkillWrite(BaseModel):
     content: str
 
 
-@app.put("/api/skills/asset")
+@app.put("/api/skills/asset", operation_id="skills_put_asset")
 def put_skill(path: str, body: SkillWrite) -> dict:
     try:
         return skills.edit_asset(path, body.content)
@@ -109,18 +112,18 @@ def put_skill(path: str, body: SkillWrite) -> dict:
         raise HTTPException(404, f"no asset {path}")
 
 
-@app.post("/api/skills/rollback")
+@app.post("/api/skills/rollback", operation_id="skills_rollback")
 def rollback(path: str) -> dict:
     return skills.rollback_asset(path)
 
 
-@app.post("/api/skills/rollback-all")
+@app.post("/api/skills/rollback-all", operation_id="skills_rollback_all")
 def rollback_all() -> dict:
     return skills.rollback_all()
 
 
 # ------------------------------------------------------------------ providers
-@app.get("/api/providers")
+@app.get("/api/providers", operation_id="providers_list")
 def get_providers() -> dict:
     """Every slot (keys stripped) plus the model catalogue, favourites and active."""
     return {"providers": providers.public(), **providers.catalog()}
@@ -136,7 +139,7 @@ class ProviderIn(BaseModel):
     supports_json_mode: bool | None = None
 
 
-@app.put("/api/providers")
+@app.put("/api/providers", operation_id="providers_put")
 def put_provider(body: ProviderIn) -> dict:
     return providers.upsert(body.model_dump(exclude_none=True))
 
@@ -147,7 +150,7 @@ class ProviderTest(BaseModel):
     model: str | None = None
 
 
-@app.post("/api/providers/test")
+@app.post("/api/providers/test", operation_id="providers_test")
 def test_provider(body: ProviderTest) -> dict:
     """One tiny round trip, so a bad key or url is found here, not mid-pipeline."""
     try:
@@ -167,14 +170,14 @@ class RefreshIn(BaseModel):
     provider_id: str | None = None
 
 
-@app.post("/api/providers/models")
+@app.post("/api/providers/models", operation_id="providers_refresh_models")
 def refresh_models(body: RefreshIn | None = None) -> dict:
     """Re-read the model list from a provider (or from every configured one)."""
     providers.refresh(body.provider_id if body else None)
     return {"providers": providers.public(), **providers.catalog()}
 
 
-@app.get("/api/models")
+@app.get("/api/models", operation_id="models_list")
 def get_models(provider: str | None = None) -> dict:
     return providers.catalog(provider)
 
@@ -185,7 +188,7 @@ class ModelFavorite(BaseModel):
     on: bool | None = None
 
 
-@app.post("/api/models/favorite")
+@app.post("/api/models/favorite", operation_id="models_favorite")
 def model_favorite(body: ModelFavorite) -> dict:
     providers.toggle_favorite(body.provider, body.model, body.on)
     return providers.catalog()
@@ -196,7 +199,37 @@ class ModelSelect(BaseModel):
     model: str
 
 
-@app.post("/api/models/select")
+@app.post("/api/models/select", operation_id="models_select")
 def model_select(body: ModelSelect) -> dict:
     providers.select_model(body.provider, body.model)
     return providers.catalog()
+
+
+# ---------------------------------------------------------------------- MCP
+# Every route above is also an MCP tool, served from this same process at /mcp
+# (Streamable HTTP). The web UI keeps its own REST surface; an agent — OpenCode,
+# Claude Code, anything that speaks MCP — drives the same files through here.
+#
+# This block must stay at the bottom of the file: the tool list is built from the
+# routes that exist when FastApiMCP is constructed, so a route declared after it
+# silently misses the MCP surface (that already happened once — the whole
+# providers/models/skills area was invisible). fastapi-mcp talks to the app over
+# ASGI, so a tool call costs no extra HTTP hop.
+#
+# Version pins matter: fastapi-mcp 0.4.x runs on the official mcp SDK 1.x. With
+# mcp 2.x installed the mount imports but every call fails, so mcp is pinned in
+# requirements.txt.
+MCP_MOUNT = "/mcp"
+mcp_server = FastApiMCP(
+    app,
+    name="ComicMaker",
+    description=(
+        "ComicMaker - turn an approved novel source into MOSS-Image manga "
+        "manuscript prompts. Read state, run a stage, retake, compile previews, "
+        "read artifacts, restore history."
+    ),
+    describe_all_responses=True,
+    describe_full_response_schema=False,
+    exclude_operations=["api_health", "api_info"],
+)
+mcp_server.mount_http(mount_path=MCP_MOUNT)

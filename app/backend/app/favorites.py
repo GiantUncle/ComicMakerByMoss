@@ -194,26 +194,26 @@ class FavoritePatch(BaseModel):
     negative: str | None = None
 
 
-@router.get("")
+@router.get("", operation_id="favorites_list")
 def list_route() -> list[dict]:
     return list_favorites()
 
 
-@router.post("")
+@router.post("", operation_id="favorites_save")
 def save_route(body: FavoriteIn) -> dict:
     return save_favorite(**body.model_dump())
 
 
-@router.get("/{fid}")
+@router.get("/{fid}", operation_id="favorites_get")
 def get_route(fid: str) -> dict:
     return get_favorite(fid)
 
 
-@router.put("/{fid}")
+@router.put("/{fid}", operation_id="favorites_update")
 def update_route(fid: str, body: FavoritePatch) -> dict:
     return update_favorite(fid, **body.model_dump(exclude_none=True))
 
 
-@router.delete("/{fid}")
+@router.delete("/{fid}", operation_id="favorites_delete")
 def delete_route(fid: str) -> dict:
     return delete_favorite(fid)

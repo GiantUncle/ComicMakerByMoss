@@ -26,12 +26,13 @@ MODES = ("manga", "comic")   # illustration is a top-level tool, not a project (
 
 # The default drawing style, in one sentence for `summary.caption`. A project
 # carries this so every page looks the same; the user may replace it.
+# The palette, light and skin rendering are NOT here: a comic's `look` (stage 5)
+# supplies them per place, and a second palette clause would only contradict it.
 DEFAULT_STYLE_PROMPT = (
-    "2D digital painting comic with selective focus: finely rendered luminous "
-    "facial features, glistening highlights and delicate hair strands against "
-    "breathable painterly brushwork; a muted, sophisticated color palette under "
-    "soft, readable light; crisp dialogue lettering in clean opaque speech "
-    "bubbles; zero rough sketch lines"
+    "Fully colored 2D digital painting comic with selective focus: finely "
+    "rendered luminous facial features, glistening highlights and delicate hair "
+    "strands against breathable painterly brushwork; crisp dialogue lettering in "
+    "clean opaque speech bubbles; zero rough sketch lines"
 )
 ROUTES = ("provided", "premise", "genre", "outline")
 # how the dominant panel of a page is spent — a strategy the agent applies, not a rule
@@ -140,7 +141,7 @@ class NewEpisode(BaseModel):
 
 
 # ---------------------------------------------------------------- endpoints
-@router.get("/projects")
+@router.get("/projects", operation_id="projects_list")
 def list_projects() -> list[dict]:
     out = []
     if PROJECTS.exists():
@@ -172,7 +173,7 @@ def list_projects() -> list[dict]:
     return out
 
 
-@router.post("/projects")
+@router.post("/projects", operation_id="projects_create")
 def create_project(body: NewProject) -> dict:
     if body.mode not in MODES:
         raise HTTPException(400, f"mode must be one of {MODES}")
@@ -242,12 +243,12 @@ def create_project(body: NewProject) -> dict:
     return project
 
 
-@router.get("/projects/{slug}")
+@router.get("/projects/{slug}", operation_id="projects_get")
 def get_project(slug: str) -> dict:
     return _read(_require_slug(slug) / "project.json")
 
 
-@router.patch("/projects/{slug}")
+@router.patch("/projects/{slug}", operation_id="projects_patch")
 def patch_project(slug: str, patch: ProjectPatch) -> dict:
     root = _require_slug(slug)
     data = _read(root / "project.json")
@@ -264,12 +265,12 @@ def patch_project(slug: str, patch: ProjectPatch) -> dict:
     return data
 
 
-@router.get("/projects/{slug}/wizard")
+@router.get("/projects/{slug}/wizard", operation_id="projects_wizard_get")
 def get_wizard(slug: str) -> dict:
     return _read(_require_slug(slug) / "wizard.json")
 
 
-@router.patch("/projects/{slug}/wizard")
+@router.patch("/projects/{slug}/wizard", operation_id="projects_wizard_patch")
 def patch_wizard(slug: str, patch: WizardPatch) -> dict:
     root = _require_slug(slug)
     data = _read(root / "wizard.json")
@@ -288,7 +289,7 @@ def patch_wizard(slug: str, patch: WizardPatch) -> dict:
     return data
 
 
-@router.post("/projects/{slug}/episodes")
+@router.post("/projects/{slug}/episodes", operation_id="projects_episode_create")
 def create_episode(slug: str, body: NewEpisode) -> dict:
     if body.source_origin not in ROUTES:
         raise HTTPException(400, f"source_origin must be one of {ROUTES}")
@@ -341,12 +342,12 @@ def create_episode(slug: str, body: NewEpisode) -> dict:
     return {"episode": episode, "source": bool(body.story)}
 
 
-@router.get("/projects/{slug}/episodes/{ep}")
+@router.get("/projects/{slug}/episodes/{ep}", operation_id="projects_episode_get")
 def get_episode(slug: str, ep: str) -> dict:
     return _read(_require_slug(slug) / "episodes" / ep / "episode.json")
 
 
-@router.get("/projects/{slug}/episodes/{ep}/source")
+@router.get("/projects/{slug}/episodes/{ep}/source", operation_id="projects_source_get")
 def get_source(slug: str, ep: str) -> dict:
     root = _require_slug(slug) / "episodes" / ep
     src = root / "source"
@@ -378,7 +379,7 @@ class SourceIn(BaseModel):
     origin: str | None = None
 
 
-@router.put("/projects/{slug}/episodes/{ep}/source")
+@router.put("/projects/{slug}/episodes/{ep}/source", operation_id="projects_source_put")
 def put_source(slug: str, ep: str, body: SourceIn) -> dict:
     root = _require_slug(slug) / "episodes" / ep
     ej = root / "episode.json"

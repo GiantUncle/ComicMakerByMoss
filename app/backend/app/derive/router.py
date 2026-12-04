@@ -42,7 +42,7 @@ class PreviewIn(BaseModel):
     tier: str | None = "M"
 
 
-@router.post("/preview")
+@router.post("/preview", operation_id="derive_preview")
 def post_preview(body: PreviewIn) -> dict[str, Any]:
     """Draw a compiled prompt.
 
@@ -69,12 +69,12 @@ def post_preview(body: PreviewIn) -> dict[str, Any]:
     return preview.build(prompt, width, height)
 
 
-@router.get("/tiers")
+@router.get("/tiers", operation_id="derive_tiers")
 def get_tiers() -> dict[str, list[int]]:
     return {k: list(v) for k, v in TIERS.items()}
 
 
-@router.get("/templates")
+@router.get("/templates", operation_id="derive_templates")
 def get_templates(slug: str | None = None) -> list[dict[str, Any]]:
     """Every layout a project may pick: the 13 tier templates and the 196 dataset
     layouts. When `slug` is given, detailed cuts are filtered by the project's
@@ -104,7 +104,7 @@ class ComicPageIn(BaseModel):
     tier: str | None = None       # S | M | L | XL — recompiles at another size
 
 
-@router.post("/comic-page")
+@router.post("/comic-page", operation_id="derive_comic_page")
 def post_comic_page(body: ComicPageIn) -> dict[str, Any]:
     """Recompile one comic page for a chosen language.
 
@@ -153,7 +153,7 @@ class PageIn(BaseModel):
     tier: str | None = None       # redraw at another canvas size
 
 
-@router.post("/page")
+@router.post("/page", operation_id="derive_page")
 def post_page(body: PageIn) -> dict[str, Any]:
     """Rebuild one stored page for a language and a canvas tier.
 

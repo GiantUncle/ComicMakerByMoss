@@ -42,7 +42,7 @@ def _write(root: Path, pool: dict) -> None:
     path.write_text(json.dumps(pool, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-@router.get("")
+@router.get("", operation_id="bible_get")
 def get_bible(slug: str) -> dict:
     root = _root(slug)
     pool = _read(root)
@@ -59,7 +59,7 @@ class PoolIn(BaseModel):
     pool: dict
 
 
-@router.put("")
+@router.put("", operation_id="bible_put")
 def put_bible(slug: str, body: PoolIn) -> dict:
     root = _root(slug)
     issues = validate.validate_bible(body.pool, None)
@@ -75,7 +75,7 @@ class CardIn(BaseModel):
     card: dict
 
 
-@router.put("/card")
+@router.put("/card", operation_id="bible_upsert_card")
 def upsert_card(slug: str, body: CardIn) -> dict:
     root = _root(slug)
     if body.bucket not in ("characters", "objects"):
@@ -102,7 +102,7 @@ def upsert_card(slug: str, body: CardIn) -> dict:
     return {"pool": pool, "saved": True, "issues": issues}
 
 
-@router.delete("/card/{cid}")
+@router.delete("/card/{cid}", operation_id="bible_delete_card")
 def delete_card(slug: str, cid: str) -> dict:
     root = _root(slug)
     pool = _read(root)
