@@ -30,8 +30,15 @@ def snapshot(
     stage: str,
     note: str = "",
     episode: str | None = None,
+    actor: str = "ui",
 ) -> dict | None:
-    """Copy the given existing files into a new snapshot. Returns None if none exist."""
+    """Copy the given existing files into a new snapshot. Returns None if none exist.
+
+    `actor` records who made the change — "ui" for the web UI, "mcp:<client>"
+    for an agent driving the pipeline through /mcp. It is the only way to tell
+    an agent's edit from your own in the history list, which is what the live
+    feed shows.
+    """
     existing = [p for p in rel_paths if (project_root / p).is_file()]
     if not existing:
         return None
@@ -57,6 +64,7 @@ def snapshot(
         "stage": stage,
         "note": note,
         "episode": episode,
+        "actor": actor,
         "time": datetime.now().isoformat(timespec="seconds"),
         "files": existing,
     }

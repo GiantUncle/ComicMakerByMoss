@@ -57,6 +57,7 @@ def get_bible(slug: str) -> dict:
 
 class PoolIn(BaseModel):
     pool: dict
+    actor: str = "ui"
 
 
 @router.put("", operation_id="bible_put")
@@ -65,7 +66,8 @@ def put_bible(slug: str, body: PoolIn) -> dict:
     issues = validate.validate_bible(body.pool, None)
     if validate.errors(issues):
         raise HTTPException(422, {"message": "카드에 오류가 있습니다", "issues": validate.errors(issues)})
-    history.snapshot(root, ["bible/characters.json"], stage="manga-3-bible", note="cast edited by hand")
+    history.snapshot(root, ["bible/characters.json"], stage="manga-3-bible",
+                     note="cast edited by hand", actor=body.actor)
     _write(root, body.pool)
     return {"pool": body.pool, "saved": True, "issues": issues}
 
@@ -73,6 +75,7 @@ def put_bible(slug: str, body: PoolIn) -> dict:
 class CardIn(BaseModel):
     bucket: str = "characters"          # characters | objects
     card: dict
+    actor: str = "ui"
 
 
 @router.put("/card", operation_id="bible_upsert_card")
@@ -97,16 +100,18 @@ def upsert_card(slug: str, body: CardIn) -> dict:
     issues = validate.validate_bible(pool, None)
     if validate.errors(issues):
         raise HTTPException(422, {"message": "카드에 오류가 있습니다", "issues": validate.errors(issues)})
-    history.snapshot(root, ["bible/characters.json"], stage="manga-3-bible", note=f"cast edited: {cid}")
+    history.snapshot(root, ["bible/characters.json"], stage="manga-3-bible",
+                     note=f"cast edited: {cid}", actor=body.actor)
     _write(root, pool)
     return {"pool": pool, "saved": True, "issues": issues}
 
 
 @router.delete("/card/{cid}", operation_id="bible_delete_card")
-def delete_card(slug: str, cid: str) -> dict:
+def delete_card(slug: str, cid: str, actor: str = "ui") -> dict:
     root = _root(slug)
     pool = _read(root)
-    history.snapshot(root, ["bible/characters.json"], stage="manga-3-bible", note=f"cast removed: {cid}")
+    history.snapshot(root, ["bible/characters.json"], stage="manga-3-bible",
+                     note=f"cast removed: {cid}", actor=actor)
     for bucket in ("characters", "objects"):
         pool[bucket] = [c for c in pool.get(bucket, []) if c.get("id") != cid]
     _write(root, pool)

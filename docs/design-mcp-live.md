@@ -2,6 +2,22 @@
 
 상태: 설계안 · 2026-12-05 · 코드 근거는 `app/backend` (2026-12-05 HEAD)
 
+## 진행 기록
+
+| 단계 | 상태 | 커밋 / 검증 |
+| --- | --- | --- |
+| P1 MCP 마운트 + 49개 operation_id | ✅ | `/mcp` 스트리밍 HTTP. `tools/mcp_smoke.py` — initialize·tools/list 47개·tools/call 2건 통과 |
+| P2 actor + (slug,episode) 락 | ✅ | `tools/mcp_actor_lease_check.py` — MCP로 쓴 변경의 히스토리에 `actor="mcp:probe"` 기록, 미전송 시 `ui`, 락 보유 중 두 번째 쓰기 409 + 보유자 명시 |
+| P3 SSE 이벤트 버스 | 대기 | |
+| P4 프론트 구독·자동 이동·피드 | 대기 | |
+| P5 comic_validate · Resources · Prompts | 대기 | |
+| P6 오르카 E2E | 대기 | |
+
+구현 중 나온 설계 변경 두 가지:
+
+- P1에서 마운트를 main.py **중간**에 넣었다가 그 뒤에 선언된 16개 라우트(skills·providers·models)가 도구에서 전부 누락됨. 스모크 테스트의 도구 개수로 잡아냈고, 마운트는 파일 맨 아래로 고정. 교훈: 도구 목록은 생성 시점의 라우트로 결정된다.
+- P2에서 원문 저장(`projects_source_put`)이 스냅샷을 남기지 않는다는 걸 확인 — 앱에서 유일하게 "이전 버전을 남기지 않는" 쓰기였다. 원문은 사람이 승인하는 관문이라 되돌릴 수 있어야 하므로 스냅샷을 추가.
+
 ---
 
 ## 0. 한 줄 결론

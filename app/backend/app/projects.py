@@ -17,6 +17,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from . import history
+
 REPO = Path(__file__).resolve().parents[3]
 PROJECTS = Path(os.environ.get("CM_PROJECTS", REPO / "projects"))
 
@@ -377,6 +379,7 @@ class SourceIn(BaseModel):
     # "provided" = save as final novel.txt + APPROVED. "brief" = save as brief.md for AI authoring (clears approval).
     mode: str = "provided"
     origin: str | None = None
+    actor: str = "ui"                  # "ui" = the web UI; "mcp:<client>" = an agent
 
 
 @router.put("/projects/{slug}/episodes/{ep}/source", operation_id="projects_source_put")
@@ -393,6 +396,15 @@ def put_source(slug: str, ep: str, body: SourceIn) -> dict:
     approved = src / "APPROVED"
     novel = src / "novel.txt"
     brief = src / "brief.md"
+
+    # the source is the one gate a human owns, and it used to be the only write
+    # in the app that left nothing behind — no snapshot meant no undo from the
+    # history list, and no way to see who replaced the story.
+    stage = "comic-1-brief" if _read(_require_slug(slug) / "project.json").get("mode") == "comic" else "manga-1-source"
+    history.snapshot(_require_slug(slug), [
+        f"episodes/{ep}/source/novel.txt",
+        f"episodes/{ep}/source/brief.md",
+    ], stage=stage, note="source replaced", episode=ep, actor=body.actor)
 
     if body.mode == "brief":
         origin = body.origin if body.origin in ROUTES and body.origin != "provided" else "premise"

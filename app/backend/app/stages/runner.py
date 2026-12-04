@@ -1523,7 +1523,10 @@ def _run_comic_prompts(root: Path, stage: Stage, ep: str, caller, dry, feedback,
         if others:
             tag_parts.append(f"{others}other")
         look = str(plan.get("look", "")).strip()
-        style_suffix = ", ".join(([look] if look else []) + tag_parts)
+        scene_tags = str(plan.get("tags", "")).strip().strip(", ")
+        # reference order: palette/light/skin, then the count tags, then the
+        # scene and wardrobe tags
+        style_suffix = ", ".join([p for p in (look, *tag_parts, scene_tags) if p])
         draft = build.compile_single_frame(
             scene, project, characters, lang,
             continuity=continuity, style_suffix=style_suffix or None,
@@ -1586,6 +1589,7 @@ def run(
     ids: list[str] | None = None,
     cuts: list[dict] | None = None,
     episode_pages: int | None = None,
+    actor: str = "ui",
 ) -> dict:
     stage = registry.BY_ID.get(stage_id)
     if stage is None:
@@ -1609,7 +1613,8 @@ def run(
     if not dry:
         existing = _stage_files(root, stage, ep)
         if existing:
-            history.snapshot(root, existing, stage=stage_id, note=feedback or "", episode=ep)
+            history.snapshot(root, existing, stage=stage_id, note=feedback or "",
+                             episode=ep, actor=actor)
 
     runner = _RUNNERS[stage_id]
     result = runner(root, stage, ep, caller, dry, feedback, pages, ids, cuts, block, episode_pages)
@@ -1631,7 +1636,8 @@ def _template_panel_count(template_id: str) -> int | None:
     return max(len(tier.get("panels", [])) for tier in tiers)
 
 
-def retemplate_plan(slug: str, ep: str, page: int, template_id: str) -> dict:
+def retemplate_plan(slug: str, ep: str, page: int, template_id: str,
+                    actor: str = "ui") -> dict:
     """Set a plan page's layout template (stage 5). Validates uniqueness and panel count fit."""
     root = _root(slug)
     project = _read_json(root / "project.json")
@@ -1678,12 +1684,14 @@ def retemplate_plan(slug: str, ep: str, page: int, template_id: str) -> dict:
         raise StageError("plan validation failed after template change: " + _first_error(issues))
 
     history.snapshot(root, [_rel(root, plan_path)], stage="manga-5-plan",
-                     note=f"template page {page} -> {template_id}", episode=ep)
+                     note=f"template page {page} -> {template_id}", episode=ep,
+                     actor=actor)
     _write_json(plan_path, plan)
     return {"ok": True, "page": page, "template_id": template_id, "issues": issues}
 
 
-def retemplate(slug: str, ep: str, page: int, layout: dict) -> dict:
+def retemplate(slug: str, ep: str, page: int, layout: dict,
+               actor: str = "ui") -> dict:
     """Swap a page's layout template, re-validate, and rebuild that page.
 
     The conti is the source of truth, so the change is made there first; the
@@ -1716,7 +1724,7 @@ def retemplate(slug: str, ep: str, page: int, layout: dict) -> dict:
 
     conti = _read_json(path)
     history.snapshot(root, [_rel(root, path)], stage="manga-6-conti",
-                     note=f"retemplate page {page}", episode=ep)
+                     note=f"retemplate page {page}", episode=ep, actor=actor)
     conti.setdefault("layout", {}).update(layout)
 
     # a template has its own tier sizes, so re-seat the panels into it in
@@ -1781,6 +1789,7 @@ def orchestrate(
     caller: Caller | None = None,
     from_n: int = 1,
     to_n: int = 9,
+    actor: str = "ui",
 ) -> dict:
     """Run the table in order for one episode, stopping where a human must decide.
 
@@ -1827,7 +1836,7 @@ def orchestrate(
                     log.append({"stage": stage.id, "n": stage.n, "block": b, "status": "done-skip"})
                     continue
                 try:
-                    res = run(slug, stage.id, ep=episode, block=b, caller=caller)
+                    res = run(slug, stage.id, ep=episode, block=b, caller=caller, actor=actor)
                 except StageError as e:
                     log.append({"stage": stage.id, "n": stage.n, "block": b,
                                 "status": "error", "note": str(e)})
@@ -1846,7 +1855,7 @@ def orchestrate(
             continue
 
         try:
-            res = run(slug, stage.id, ep=episode, caller=caller)
+            res = run(slug, stage.id, ep=episode, caller=caller, actor=actor)
         except StageError as e:
             log.append({"stage": stage.id, "n": stage.n, "status": "error", "note": str(e)})
             return {"ok": False, "stopped_at": stage.id, "episode": episode, "log": log}
