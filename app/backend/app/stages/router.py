@@ -121,6 +121,11 @@ class RunIn(BaseModel):
     cuts: list[dict] | None = None     # [{"page": 2, "n": 3}, ...]
     episode_pages: int | None = None
     actor: str = "ui"                  # "ui" = the web UI; "mcp:<client>" = an agent
+    # an agent driving this stage IS the model: dry=true returns the prompt,
+    # then the agent writes the reply and calls again with reply=<text>. When
+    # reply is present the runner uses it as the model's answer, so no external
+    # LLM API is needed for agent-driven stages.
+    reply: str | None = None
 
 
 class RetakeIn(BaseModel):
@@ -134,12 +139,14 @@ class RetakeIn(BaseModel):
     cuts: list[dict] | None = None      # stage 6/7: which panels — [{"page", "n"}]
     episode_pages: int | None = None
     actor: str = "ui"
+    reply: str | None = None
 
 
 @router.post("/run", operation_id="stages_run")
 async def run_stage(body: RunIn) -> dict:
     # run_in_threadpool, not a plain call: the runner blocks for minutes, and
     # blocking the event loop would starve the SSE feed (P3) and every read.
+    caller = _reply_caller(body.reply)
     async with _lease(body.slug, body.episode, body.actor):
         try:
             return await run_in_threadpool(
@@ -147,7 +154,7 @@ async def run_stage(body: RunIn) -> dict:
                 body.slug, body.stage, ep=body.episode, block=body.block,
                 dry=body.dry, feedback=body.feedback, pages=body.pages,
                 ids=body.ids, cuts=body.cuts, episode_pages=body.episode_pages,
-                actor=body.actor,
+                actor=body.actor, caller=caller,
             )
         except runner.StageError as e:
             raise HTTPException(409, str(e))
@@ -155,11 +162,28 @@ async def run_stage(body: RunIn) -> dict:
             raise HTTPException(503, str(e))
 
 
+def _reply_caller(reply: str | None):
+    """When an agent drives a stage, it IS the model: dry=true returns the
+    prompt, then the agent calls again with reply=<its answer>. This wraps the
+    answer as the `caller` the runner expects, so providers.chat is never
+    called for agent-driven stages.
+
+    The caller returns the same reply every time: the repair loop is instant
+    (no network call), so 8 attempts with the same reply cost nothing and the
+    runner raises with the full error list for the agent to fix."""
+    if reply is None:
+        return None
+    def caller(stage_id: str, system: str, user: str) -> str:
+        return reply
+    return caller
+
+
 @router.post("/retake", operation_id="stages_retake")
 async def retake_stage(body: RetakeIn) -> dict:
     """Re-run a stage, scoped. Same path as a run, with a note and a target."""
     if not (body.feedback.strip() or body.pages or body.ids or body.cuts):
         raise HTTPException(400, "a retake needs a note, pages, ids or cuts to act on")
+    caller = _reply_caller(body.reply)
     async with _lease(body.slug, body.episode, body.actor):
         try:
             return await run_in_threadpool(
@@ -167,6 +191,7 @@ async def retake_stage(body: RetakeIn) -> dict:
                 body.slug, body.stage, ep=body.episode, block=body.block,
                 feedback=body.feedback or None, pages=body.pages, ids=body.ids,
                 cuts=body.cuts, episode_pages=body.episode_pages, actor=body.actor,
+                caller=caller,
             )
         except runner.StageError as e:
             raise HTTPException(409, str(e))

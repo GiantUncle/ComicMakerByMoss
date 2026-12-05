@@ -503,7 +503,8 @@ def _run_bible(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
     _write_json(root / "bible" / "characters.json", pool)
 
     pool_ids = {c["id"] for c in pool["characters"]} | {c["id"] for c in pool["objects"]}
-    cast = [c for c in data.get("cast", episode.get("cast", [])) if c in pool_ids]
+    cast = [c for c in data.get("cast", episode.get("cast", []))
+            if isinstance(c, str) and c in pool_ids]
     episode["cast"] = cast
     _write_json(root / "episodes" / ep / "episode.json", episode)
 
