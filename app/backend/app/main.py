@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import bible, events, favorites, history, illustration, projects, providers, skills
+from . import bible, events, favorites, history, illustration, projects, providers, skills, verify
 from .derive.router import router as derive_router
 from .stages.router import router as stages_router
 from fastapi_mcp import FastApiMCP
@@ -39,6 +39,7 @@ app.include_router(derive_router)
 app.include_router(stages_router)
 app.include_router(illustration.router)
 app.include_router(favorites.router)
+app.include_router(verify.router)
 # NOTE: the MCP mount lives at the bottom of this file, after the last
 # @app.* route — see MCP_MOUNT there.
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from .. import skills
 from ..providers import ProviderError
 from . import runner
 
@@ -50,6 +51,50 @@ def list_stages(slug: str, episode: str | None = None) -> list[dict]:
         return runner.status(slug, episode)
     except runner.StageError as e:
         raise HTTPException(404, str(e))
+
+
+@router.get("/contract", operation_id="stages_contract")
+def stage_contract(stage: str) -> dict:
+    """The rules for one stage, as text an agent can read before running it.
+
+    A model left to "just write a conti" writes whatever it likes; the skill
+    contract is what keeps the output in a form the later deterministic stages
+    can build on. This returns the contract itself plus the routine around it —
+    run, check, and re-run with the errors as feedback until they are gone —
+    so the loop an agent follows is the same one a person follows in the UI.
+    """
+    st = runner.registry.BY_ID.get(stage)
+    if st is None:
+        raise HTTPException(404, f"unknown stage {stage!r}")
+    try:
+        contract = (skills.read_asset(f"{stage}/SKILL.md").get("content") or "").strip()
+    except Exception:                                     # pragma: no cover
+        contract = ""
+    craft = {}
+    for name in st.craft:
+        try:
+            craft[name] = (skills.read_asset(f"{stage}/{name}").get("content") or "").strip()
+        except Exception:                                 # pragma: no cover
+            craft[name] = ""
+    return {
+        "stage": stage,
+        "n": st.n,
+        "scope": st.scope,
+        "mode": st.mode,
+        "per_block": st.per_block,
+        "produces": list(st.produces),
+        "requires": list(st.requires),
+        "gate": st.gate,
+        "contract": contract,
+        "craft": craft,
+        "routine": [
+            f"read the contract for {stage} above",
+            f"run stage {stage} (stages_run), scoped with pages/cuts when only part is wrong",
+            "verify with verify_run",
+            "errors: re-run with the errors verbatim as the feedback note, up to a few times",
+            "still failing: stop and report the errors rather than writing something unchecked",
+        ],
+    }
 
 
 @router.get("/review", operation_id="stages_review")
