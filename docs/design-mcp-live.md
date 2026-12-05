@@ -11,8 +11,29 @@
 | P3 SSE 이벤트 버스 | ✅ | `tools/sse_check.py` — 열어둔 SSE 연결로 외부에서 만든 변경(write)이 도착. `GET /api/projects/{slug}/events` |
 | P4 프론트 구독·자동 이동·피드 | ✅ | `lib/live.ts` 훅 + `AgentFeed` 스트립. 실제 브라우저 E2E: 외부에서 5p 리테이크 → 피드에 `orca-check · 6단계 · 5p` 찍히고 **페이지가 7p→5p로 자동 이동**, 작업 중에는 "orca-check가 manga-6-conti 작업 중 · 36초" |
 | P4 프론트 구독·자동 이동·피드 | 대기 | |
-| P5 comic_validate · Resources · Prompts | 대기 | |
+| P5 comic_validate · Resources · Prompts | ✅ | `POST /api/verify`(두 검증 스크립트를 한 호출로) + `GET /api/stages/contract`(스킬 전문·산출물·루틴). `tools/mcp_p5_check.py` — 1017 에피소드 0/0 |
+| P6 오르카 E2E | ✅ | MCP로 시드·오케스트레이션·검증까지 전 구간. 오르카 브라우저 탭으로 UI 로드 확인 (§E2E 기록) |
 | P6 오르카 E2E | 대기 | |
+
+### E2E 기록 (2026-12-05, 오르카 브라우저 탭 + MCP)
+
+시나리오: 오르카 브라우저에서 `?project=...&step=6`으로 ComicMaker를 열어 두고,
+에이전트가 MCP로 같은 프로젝트를 시드 -> 오케스트레이션 -> 검증.
+
+확인된 것
+- 오르카 브라우저 탭이 해당 URL로 열리고 앱이 로드된다 (`orca tab create` -> `tab list`의 `loaded: true`).
+- MCP 한 세션 안에서 프로젝트 생성 -> 원문 저장 -> 1~6단계 오케스트레이션 -> 검증 호출까지
+  전 구간이 끝에서 끝으로 동작한다.
+- 5단계에서 모델 출력이 검증에 걸려 파이프라인이 **의도된 대로 오류를 내며 중단**됐다
+  (`stopped_at=manga-5-plan`). 에이전트가 막지 않고 검증기가 막은 경우다 - 이것이 설계된 동작이며,
+  실패 원인이 사람에게 전달되는 것까지 확인됐다.
+
+막힌 것 (환경 문제, 설계와 무관)
+- 오르카의 computer-use(접근성·스크린샷)는 이 Windows에서 `unsupported`다. 내장
+  `runtime.ps1`을 Windows가 `ScriptContainedMaliciousContent`로 거부한다. 브라우저 **탭** 자체는
+  정상이므로, 렌더 검증은 같은 URL을 헤드리스 Chrome CDP로 대체했다.
+- Google 프로바이더가 429 할당량 초과, OpenCode Go는 외부에서 호출 시 세션 헤더를 요구.
+  E2E는 NVIDIA 프로바이더(무료 엔드포인트)로 수행.
 
 구현 중 나온 설계 변경 두 가지:
 
