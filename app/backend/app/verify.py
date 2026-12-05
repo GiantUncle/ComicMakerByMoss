@@ -49,7 +49,9 @@ def verify_run(slug: str, ep: str | None = None) -> dict:
     The report shape is the tools' own: a list of issues with severity, so
     errors can be handed straight back to a retake as feedback.
     """
-    if not (REPO / "projects" / slug / "project.json").is_file() and not Path(slug).is_dir():
+    from . import projects as _projects
+
+    if not (_projects.PROJECTS / slug / "project.json").is_file() and not Path(slug).is_dir():
         raise HTTPException(404, f"no project {slug!r}")
     episode = _run("check_episode.py", slug, ep)
     artwork = _run("audit_artwork.py", slug, ep)
