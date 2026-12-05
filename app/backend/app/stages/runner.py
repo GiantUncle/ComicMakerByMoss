@@ -374,7 +374,7 @@ def _ask_until_valid(stage: Stage, system: str, base_user: str, caller, check, f
         data = _ask(stage, system, user, caller)
         issues = check(data)
         if not validate.errors(issues):
-            return data, issues
+            return data, issues, attempts
         user = _repair_message(base_user, issues, feedback)
     return data, issues, attempts
 
