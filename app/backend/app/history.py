@@ -33,6 +33,7 @@ def snapshot(
     note: str = "",
     episode: str | None = None,
     actor: str = "ui",
+    emit_event: bool = True,
 ) -> dict | None:
     """Copy the given existing files into a new snapshot. Returns None if none exist.
 
@@ -74,19 +75,21 @@ def snapshot(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
-    # the live feed. snapshot is the one funnel every write passes through, so
-    # this is where a browser learns that a page changed. The slug is the
-    # project directory's name — `projects/<slug>/` is the layout, and nothing
-    # else calls this.
-    try:
-        events.emit(
-            project_root.name, "write",
-            stage=stage, note=note, episode=episode, actor=actor,
-            sid=sid, files=existing, time=meta["time"],
-        )
-    except Exception:                                   # pragma: no cover
-        # a feed is a nicety; never let it fail a write that already succeeded
-        pass
+    # the live feed, for the writers whose snapshot names exactly what changed
+    # (a cast card, a source file, one plan or conti page). A stage run does not:
+    # its snapshot backs up the whole stage's files before rewriting a few of
+    # them, so it emits its own event afterwards with the files it really
+    # changed — see stages/runner.py. `emit_event=False` is how it says so.
+    if emit_event:
+        try:
+            events.emit(
+                project_root.name, "write",
+                stage=stage, note=note, episode=episode, actor=actor,
+                sid=sid, files=existing, time=meta["time"],
+            )
+        except Exception:                               # pragma: no cover
+            # a feed is a nicety; never let it fail a write that already succeeded
+            pass
     return meta
 
 

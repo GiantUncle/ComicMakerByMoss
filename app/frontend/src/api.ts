@@ -1,5 +1,8 @@
 const BASE = import.meta.env.VITE_API ?? "http://localhost:8000";
 
+/** the event stream's origin, for the live feed (EventSource takes a whole URL) */
+export const apiBase = BASE;
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(BASE + path, {
     headers: { "Content-Type": "application/json" },

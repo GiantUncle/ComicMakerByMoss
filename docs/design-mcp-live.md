@@ -9,6 +9,7 @@
 | P1 MCP 마운트 + 49개 operation_id | ✅ | `/mcp` 스트리밍 HTTP. `tools/mcp_smoke.py` — initialize·tools/list 47개·tools/call 2건 통과 |
 | P2 actor + (slug,episode) 락 | ✅ | `tools/mcp_actor_lease_check.py` — MCP로 쓴 변경의 히스토리에 `actor="mcp:probe"` 기록, 미전송 시 `ui`, 락 보유 중 두 번째 쓰기 409 + 보유자 명시 |
 | P3 SSE 이벤트 버스 | ✅ | `tools/sse_check.py` — 열어둔 SSE 연결로 외부에서 만든 변경(write)이 도착. `GET /api/projects/{slug}/events` |
+| P4 프론트 구독·자동 이동·피드 | ✅ | `lib/live.ts` 훅 + `AgentFeed` 스트립. 실제 브라우저 E2E: 외부에서 5p 리테이크 → 피드에 `orca-check · 6단계 · 5p` 찍히고 **페이지가 7p→5p로 자동 이동**, 작업 중에는 "orca-check가 manga-6-conti 작업 중 · 36초" |
 | P4 프론트 구독·자동 이동·피드 | 대기 | |
 | P5 comic_validate · Resources · Prompts | 대기 | |
 | P6 오르카 E2E | 대기 | |

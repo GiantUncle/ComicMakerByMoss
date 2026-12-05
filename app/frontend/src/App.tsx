@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api, type Lang, type ProjectSummary, type StageStatus } from "./api";
 import { applyTheme, loadTheme, THEMES, type Theme } from "./theme";
 import { openEpisodeId } from "./lib/project";
+import { useLiveFeed, pageOf, type LiveEvent } from "./lib/live";
+import AgentFeed from "./components/AgentFeed";
 import ProductionBoard from "./components/ProductionBoard";
 import ModelMenu from "./components/ModelMenu";
 import Projects from "./screens/Projects";
@@ -50,6 +52,19 @@ export default function App() {
   const [allProjects, setAllProjects] = useState<ProjectSummary[]>([]);
   // bumped when a step changes the disk (episode created, stage run) so the board refetches
   const [tick, setTick] = useState(0);
+
+  // The live feed. A change made from outside this browser - an agent driving
+  // /mcp - used to be invisible until a manual reload, because nothing polls.
+  // `follow` carries the page number a change touched, so the step screen can
+  // move to where the work is happening instead of waiting to be told.
+  const [follow, setFollow] = useState<{ page: number; nonce: number } | null>(null);
+  const { events, working, connected } = useLiveFeed(slug, {
+    onWrite: (ev: LiveEvent) => {
+      setTick((t) => t + 1);
+      const page = pageOf(ev);
+      if (page) setFollow({ page, nonce: Date.now() });
+    },
+  });
 
   useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
@@ -255,9 +270,14 @@ export default function App() {
             onLang={setLang}
             onProviders={() => setStep(-1)}
             onChanged={() => setTick((t) => t + 1)}
+            follow={follow}
           />
         )}
       </main>
+
+      {slug && (
+        <AgentFeed events={events} working={working} connected={connected} />
+      )}
     </div>
   );
 }

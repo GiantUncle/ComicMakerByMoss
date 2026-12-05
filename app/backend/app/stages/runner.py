@@ -1614,8 +1614,13 @@ def run(
     if not dry:
         existing = _stage_files(root, stage, ep)
         if existing:
+            # emit_event=False: this snapshot backs up the whole stage's files
+            # before the run rewrites a few of them. Reporting all of them as
+            # "changed" made the feed's page number wrong — a retake of page 7
+            # looked like a rewrite of page 1. The accurate list comes from the
+            # runner's result, emitted below.
             history.snapshot(root, existing, stage=stage_id, note=feedback or "",
-                             episode=ep, actor=actor)
+                             episode=ep, actor=actor, emit_event=False)
 
     # A stage takes minutes, so a browser watching it needs the edges, not just
     # the snapshot in the middle: start, then the work, then how it ended and
@@ -1638,6 +1643,14 @@ def run(
     events.emit(slug, "stage.end", stage=stage_id, episode=ep, ok=True,
                 note=result.get("note", ""), dur=round(_time.monotonic() - _t0, 1),
                 actor=actor)
+
+    # the write event, after the work, with what actually changed. A retake of
+    # one page rewrites one conti and the boxes derived from it; the browser
+    # follows those file names to the page being worked on.
+    changed = [f for f in (result.get("files") or [])]
+    if changed:
+        events.emit(slug, "write", stage=stage_id, episode=ep, actor=actor,
+                    note=result.get("note", ""), files=changed)
     return result
 
 

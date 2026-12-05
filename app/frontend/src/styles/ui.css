@@ -519,6 +519,81 @@
   color: var(--fg-muted);
 }
 
+/* ----------------------------------------------------------------------- feed -- */
+/* Bottom right, quiet until work happens. A stage run is minutes long, so the
+   strip answers "is something being written, by whom" without leaving the
+   screen, and collapses back to a count. */
+.feed {
+  position: fixed;
+  right: var(--s-4);
+  bottom: var(--s-4);
+  z-index: 30;
+  width: min(320px, calc(100vw - 2 * var(--s-4)));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
+  font-size: var(--text-sm);
+}
+
+.feed-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.feed-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+}
+.feed-dot[data-busy="on"]  { background: var(--primary); animation: feed-pulse 1.4s ease-in-out infinite; }
+.feed-dot[data-busy="idle"] { background: var(--success); }
+
+@keyframes feed-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.feed-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 var(--s-1);
+  border-top: 1px solid var(--border-soft);
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.feed-item {
+  display: grid;
+  grid-template-columns: 68px auto 1fr;
+  gap: var(--s-2);
+  align-items: baseline;
+  padding: var(--s-1) var(--s-3);
+  font-size: 12px;
+}
+.feed-item--live { color: var(--primary); }
+
+.feed-t { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+
+.feed-who { font-weight: 600; }
+.feed-who[data-agent="on"] { color: var(--primary); }
+
+.feed-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ----------------------------------------------------------------- cards -- */
 /* auto-fit, not auto-fill: empty tracks collapse, so one card fills the row,
    two split it evenly, three split it three ways, and only past the minimum

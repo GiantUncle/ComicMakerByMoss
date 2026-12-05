@@ -43,6 +43,7 @@ export default function Wizard({
   onLang,
   onProviders,
   onChanged,
+  follow,
 }: {
   lang: Lang;
   slug: string | null;
@@ -52,6 +53,10 @@ export default function Wizard({
   onLang: (lang: Lang) => void;
   onProviders: () => void;
   onChanged?: () => void;
+  // the page the pipeline is working on, from the live feed. A stage run is
+  // minutes long and touches one page at a time, so the screen follows the work
+  // instead of leaving you to find it.
+  follow?: { page: number; nonce: number } | null;
 }) {
   const init = readWizardUrl();
   const [project, setProject] = useState<ProjectSummary | null>(null);
@@ -70,6 +75,13 @@ export default function Wizard({
     onSlug(slug);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
+
+  // Follow the work. The nonce is what makes this an event rather than a value:
+  // the same page can be rewritten twice in a row, and the second rewrite is
+  // still worth moving to.
+  useEffect(() => {
+    if (follow && follow.page >= 1) setPage(follow.page);
+  }, [follow?.nonce, follow?.page]);
 
   useEffect(() => {
     if (!slug) {
