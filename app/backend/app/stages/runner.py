@@ -1163,7 +1163,7 @@ def _run_artwork(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
             return {"dry": True, "system": system, "user": user,
                     "note": f"artwork prompt for page {n}"}
 
-        data, page_issues = _ask_until_valid(stage, system, user, caller,
+        data, page_issues, tries = _ask_until_valid(stage, system, user, caller,
                                              _artwork_check(conti, cards), feedback)
         # the mechanical fixes run whether or not the model's reply was clean
         data = _sanitize_artwork(data, conti, cards)
