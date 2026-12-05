@@ -20,10 +20,11 @@ from __future__ import annotations
 
 import json
 import re
+import time as _time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import history, pageshape, projects, providers, skills
+from .. import events, history, pageshape, projects, providers, skills
 from . import build, registry, validate
 from .registry import Stage
 
@@ -1616,10 +1617,27 @@ def run(
             history.snapshot(root, existing, stage=stage_id, note=feedback or "",
                              episode=ep, actor=actor)
 
+    # A stage takes minutes, so a browser watching it needs the edges, not just
+    # the snapshot in the middle: start, then the work, then how it ended and
+    # how long it took. The write event in history.snapshot carries the files.
+    events.emit(slug, "stage.start", stage=stage_id, episode=ep, block=block, actor=actor,
+                dry=bool(dry))
+    # A stage takes minutes, so a browser watching it needs the edges, not just
+    # the snapshot in the middle: start, then the work, then how it ended and
+    # how long it took. The write event in history.snapshot carries the files.
+    _t0 = _time.monotonic()
     runner = _RUNNERS[stage_id]
-    result = runner(root, stage, ep, caller, dry, feedback, pages, ids, cuts, block, episode_pages)
+    try:
+        result = runner(root, stage, ep, caller, dry, feedback, pages, ids, cuts, block, episode_pages)
+    except BaseException as exc:
+        events.emit(slug, "stage.end", stage=stage_id, episode=ep, ok=False,
+                    note=str(exc)[:300], dur=round(_time.monotonic() - _t0, 1), actor=actor)
+        raise
     result.setdefault("stage", stage_id)
     result["dry"] = bool(dry)
+    events.emit(slug, "stage.end", stage=stage_id, episode=ep, ok=True,
+                note=result.get("note", ""), dur=round(_time.monotonic() - _t0, 1),
+                actor=actor)
     return result
 
 

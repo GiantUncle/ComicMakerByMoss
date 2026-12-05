@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import bible, favorites, history, illustration, projects, providers, skills
+from . import bible, events, favorites, history, illustration, projects, providers, skills
 from .derive.router import router as derive_router
 from .stages.router import router as stages_router
 from fastapi_mcp import FastApiMCP
@@ -203,6 +204,30 @@ class ModelSelect(BaseModel):
 def model_select(body: ModelSelect) -> dict:
     providers.select_model(body.provider, body.model)
     return providers.catalog()
+
+
+# ------------------------------------------------------------------- live feed
+@app.get("/api/projects/{slug}/events", operation_id="projects_events")
+def project_events(slug: str):
+    """Every change to this project, as it happens: stage start/end and writes.
+
+    One stream per open browser tab. An agent driving /mcp and a person clicking
+    in the UI land here identically, which is what lets you watch the agent work
+    without a refresh.
+    """
+    root = projects.PROJECTS / slug
+    if not (root / "project.json").is_file():
+        raise HTTPException(404, f"no project {slug!r}")
+    return StreamingResponse(
+        events.stream(slug),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            # stops a proxy from buffering the stream into useless chunks
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ---------------------------------------------------------------------- MCP

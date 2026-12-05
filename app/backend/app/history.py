@@ -16,6 +16,8 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from . import events
+
 HISTORY = "history"
 
 
@@ -71,6 +73,20 @@ def snapshot(
     (base / "meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+
+    # the live feed. snapshot is the one funnel every write passes through, so
+    # this is where a browser learns that a page changed. The slug is the
+    # project directory's name — `projects/<slug>/` is the layout, and nothing
+    # else calls this.
+    try:
+        events.emit(
+            project_root.name, "write",
+            stage=stage, note=note, episode=episode, actor=actor,
+            sid=sid, files=existing, time=meta["time"],
+        )
+    except Exception:                                   # pragma: no cover
+        # a feed is a nicety; never let it fail a write that already succeeded
+        pass
     return meta
 
 
