@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -35,7 +36,7 @@ def main() -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
-    root = REPO / "projects" / args.slug
+    root = Path(os.environ.get("CM_PROJECTS", REPO / "projects")) / args.slug
     if not root.is_dir():
         print(f"no project {args.slug!r} under projects/")
         return 2
