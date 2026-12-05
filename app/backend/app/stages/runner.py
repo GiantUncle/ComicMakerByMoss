@@ -342,18 +342,41 @@ def _repair_message(base: str, issues: list[dict], feedback: str | None) -> str:
     return "\n".join(lines)
 
 
+
+def _error_count(issues: list[dict]) -> int:
+    """Errors, counted the way validate.py counts them — 'level', not 'severity'."""
+    return sum(1 for i in issues if i.get("level") == "error")
+
+
+def _more_errors(issues: list[dict], limit: int = 6) -> str:
+    """Every error, so a retake can act on all of them at once instead of
+    discovering them one call at a time. An issue's `where` already says which
+    page a problem is on, so that is what is quoted."""
+    errs = [i for i in issues if i.get("level") == "error"]
+    # the first error is already printed by _first_error; repeat it and the
+    # message reads like the same problem twice
+    rest = errs[1:]
+    if not rest:
+        return ""
+    shown = "; and" if len(rest) == 1 else "; also"
+    tail = "".join(f" [{i.get('where', '')}] {i.get('message', '')}" for i in rest[:limit])
+    more = "" if len(rest) <= limit else f" (+{len(rest) - limit} more)"
+    return shown + tail + more
+
 def _ask_until_valid(stage: Stage, system: str, base_user: str, caller, check, feedback):
     """Ask, validate, hand the errors back, repeat. Returns (data, issues)."""
     user = _repair_message(base_user, [], feedback) if feedback else base_user
     data: Any = None
     issues: list[dict] = []
+    attempts = 0
     for _ in range(MAX_REPAIR):
+        attempts += 1
         data = _ask(stage, system, user, caller)
         issues = check(data)
         if not validate.errors(issues):
             return data, issues
         user = _repair_message(base_user, issues, feedback)
-    return data, issues
+    return data, issues, attempts
 
 
 # ============================================================ stage 1 source
@@ -466,11 +489,15 @@ def _run_bible(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
     if dry:
         return {"dry": True, "system": system, "user": base}
 
-    data, issues = _ask_until_valid(
+    data, issues, tries = _ask_until_valid(
         stage, system, base, caller, _bible_check(project, episode.get("cast", [])), feedback
     )
     if validate.errors(issues):
-        raise StageError("the cast still fails validation: " + _first_error(issues))
+        raise StageError(
+        "the cast still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues) + _more_errors(issues)
+    )
 
     pool, changed = _merge_pool(existing, data, ep, replace_ids)
     _write_json(root / "bible" / "characters.json", pool)
@@ -592,16 +619,24 @@ def _run_plan(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, i
             merged["page_total"] = prev.get("page_total")
             return validate.validate_plan(merged, project)
 
-        data, issues = _ask_until_valid(stage, system, base, caller, check, feedback)
+        data, issues, tries = _ask_until_valid(stage, system, base, caller, check, feedback)
         if validate.errors(issues):
-            raise StageError("the plan still fails validation: " + _first_error(issues))
+            raise StageError(
+        "the plan still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues) + _more_errors(issues)
+    )
         plan = {**prev, "pages": _merge_pages(prev.get("pages", []), data.get("pages", []))}
         plan.setdefault("slug", prev.get("slug", root.name))
         plan.setdefault("page_total_basis", prev.get("page_total_basis", ""))
     else:
-        data, issues = _ask_until_valid(stage, system, base, caller, _plan_check(project), feedback)
+        data, issues, tries = _ask_until_valid(stage, system, base, caller, _plan_check(project), feedback)
         if validate.errors(issues):
-            raise StageError("the plan still fails validation: " + _first_error(issues))
+            raise StageError(
+        "the plan still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues) + _more_errors(issues)
+    )
         plan = data
 
     page_total = int(plan["page_total"])
@@ -744,9 +779,13 @@ def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller,
             out.append(validate.issue("error", "conti.none", "reply", "no pages in the reply"))
         return out
 
-    data, issues = _ask_until_valid(stage, system, base, caller, check, feedback)
+    data, issues, tries = _ask_until_valid(stage, system, base, caller, check, feedback)
     if validate.errors(issues):
-        raise StageError("the cut still fails validation: " + _first_error(issues))
+        raise StageError(
+        "the cut still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues) + _more_errors(issues)
+    )
 
     contis = data.get("pages") or (data if isinstance(data, list) else [])
     files = []
@@ -826,10 +865,15 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
     if dry:
         return {"dry": True, "system": system, "user": base}
 
-    data, issues = _ask_until_valid(stage, system, base, caller, _conti_check(project), feedback)
+    data, issues, tries = _ask_until_valid(stage, system, base, caller, _conti_check(project), feedback)
     errors = validate.errors(issues)
     if errors:
-        raise StageError("the conti still fails validation: " + _first_error(issues))
+        raise StageError(
+        "the conti still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues)
+        + _more_errors(issues)
+    )
 
     contis = data.get("pages") or (data if isinstance(data, list) else [])
     files = []
@@ -1127,7 +1171,11 @@ def _run_artwork(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
         errs = validate.errors(page_issues)
         issues += page_issues
         if errs:
-            raise StageError(f"page {n} artwork still fails validation: " + _first_error(page_issues))
+            raise StageError(
+        f"page {n} artwork still fails validation "
+        f"({_error_count(page_issues)} errors): "
+        + _first_error(page_issues) + _more_errors(page_issues)
+    )
         if isinstance(data, dict):
             # the boxes this page was drawn against; stage 9 compares it
             data.setdefault("geometry", build.panel_geometry_key(sheet))
@@ -1370,16 +1418,24 @@ def _run_comic_plan(root: Path, stage: Stage, ep: str, caller, dry, feedback, pa
             merged["page_total"] = prev.get("page_total")
             return validate.validate_comic_plan(merged, project)
 
-        data, issues = _ask_until_valid(stage, system, base, caller, check, feedback)
+        data, issues, tries = _ask_until_valid(stage, system, base, caller, check, feedback)
         if validate.errors(issues):
-            raise StageError("the comic plan still fails validation: " + _first_error(issues))
+            raise StageError(
+        "the comic plan still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues) + _more_errors(issues)
+    )
         plan = {**prev, "pages": _merge_pages(prev.get("pages", []), data.get("pages", []))}
         plan.setdefault("slug", prev.get("slug", root.name))
         plan.setdefault("moment_basis", prev.get("moment_basis", ""))
     else:
-        data, issues = _ask_until_valid(stage, system, base, caller, _comic_plan_check(project), feedback)
+        data, issues, tries = _ask_until_valid(stage, system, base, caller, _comic_plan_check(project), feedback)
         if validate.errors(issues):
-            raise StageError("the comic plan still fails validation: " + _first_error(issues))
+            raise StageError(
+        "the comic plan still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues) + _more_errors(issues)
+    )
         plan = data
 
     page_total = int(plan["page_total"])
@@ -1446,9 +1502,13 @@ def _run_comic_scene(root: Path, stage: Stage, ep: str, caller, dry, feedback, p
             out += validate.validate_comic_scene(sc, project)
         return out
 
-    data, issues = _ask_until_valid(stage, system, base, caller, check, feedback)
+    data, issues, tries = _ask_until_valid(stage, system, base, caller, check, feedback)
     if validate.errors(issues):
-        raise StageError("the scene still fails validation: " + _first_error(issues))
+        raise StageError(
+        "the scene still fails validation after "
+        f"{tries} attempts ({_error_count(issues)} errors): "
+        + _first_error(issues) + _more_errors(issues)
+    )
 
     scenes = data.get("pages") or (data if isinstance(data, list) else [])
     files = []
