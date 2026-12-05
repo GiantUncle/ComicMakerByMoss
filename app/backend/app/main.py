@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import bible, events, favorites, history, illustration, projects, providers, skills, verify
+from . import bible, events, favorites, history, illustration, projects, skills, verify
 from .derive.router import router as derive_router
 from .stages.router import router as stages_router
 from fastapi_mcp import FastApiMCP
@@ -89,9 +89,10 @@ def health() -> dict:
 
 
 # --------------------------------------------------------------------- skills
+
 @app.get("/api/skills", operation_id="skills_list")
 def list_skills() -> list[dict]:
-    return [a.__dict__ for a in skills.list_assets()]
+    return skills.list_assets()
 
 
 @app.get("/api/skills/asset", operation_id="skills_get_asset")
@@ -122,89 +123,6 @@ def rollback(path: str) -> dict:
 @app.post("/api/skills/rollback-all", operation_id="skills_rollback_all")
 def rollback_all() -> dict:
     return skills.rollback_all()
-
-
-# ------------------------------------------------------------------ providers
-@app.get("/api/providers", operation_id="providers_list")
-def get_providers() -> dict:
-    """Every slot (keys stripped) plus the model catalogue, favourites and active."""
-    return {"providers": providers.public(), **providers.catalog()}
-
-
-class ProviderIn(BaseModel):
-    id: str
-    kind: str = "openai-compatible"
-    label: str | None = None
-    base_url: str
-    api_key: str | None = None
-    models: dict | None = None
-    supports_json_mode: bool | None = None
-
-
-@app.put("/api/providers", operation_id="providers_put")
-def put_provider(body: ProviderIn) -> dict:
-    return providers.upsert(body.model_dump(exclude_none=True))
-
-
-class ProviderTest(BaseModel):
-    stage: str | None = None
-    provider_id: str | None = None
-    model: str | None = None
-
-
-@app.post("/api/providers/test", operation_id="providers_test")
-def test_provider(body: ProviderTest) -> dict:
-    """One tiny round trip, so a bad key or url is found here, not mid-pipeline."""
-    try:
-        reply = providers.chat(
-            [{"role": "user", "content": "Reply with the single word: ready"}],
-            stage=body.stage,
-            provider_id=body.provider_id,
-            model=body.model,
-            temperature=0,
-        )
-        return {"ok": True, "reply": reply.strip()[:120]}
-    except providers.ProviderError as e:
-        return {"ok": False, "error": str(e)}
-
-
-class RefreshIn(BaseModel):
-    provider_id: str | None = None
-
-
-@app.post("/api/providers/models", operation_id="providers_refresh_models")
-def refresh_models(body: RefreshIn | None = None) -> dict:
-    """Re-read the model list from a provider (or from every configured one)."""
-    providers.refresh(body.provider_id if body else None)
-    return {"providers": providers.public(), **providers.catalog()}
-
-
-@app.get("/api/models", operation_id="models_list")
-def get_models(provider: str | None = None) -> dict:
-    return providers.catalog(provider)
-
-
-class ModelFavorite(BaseModel):
-    provider: str
-    model: str
-    on: bool | None = None
-
-
-@app.post("/api/models/favorite", operation_id="models_favorite")
-def model_favorite(body: ModelFavorite) -> dict:
-    providers.toggle_favorite(body.provider, body.model, body.on)
-    return providers.catalog()
-
-
-class ModelSelect(BaseModel):
-    provider: str
-    model: str
-
-
-@app.post("/api/models/select", operation_id="models_select")
-def model_select(body: ModelSelect) -> dict:
-    providers.select_model(body.provider, body.model)
-    return providers.catalog()
 
 
 # ------------------------------------------------------------------- live feed

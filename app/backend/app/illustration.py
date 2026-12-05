@@ -1,25 +1,26 @@
 """The illustration tool — a project-free prompt maker (Type B).
 
-There is no project here. A command goes in, a finished sectioned prompt comes
-out, and it can be starred into the shared favourites store or dropped. The
-prompt is Type B (`docs/reference-prompts/B-*`): a sectioned `<|...|>` prompt
-with no JSON and no boxes.
+Agent-driven: there is no external API. The agent reads the prompt via a dry
+call, writes the sectioned JSON itself, and submits it. The tool validates the
+sections and either returns the compiled prompt or the errors to fix.
 
-    POST /api/illustration/generate   { brief, canvas_tier, art_style }
+    POST /api/illustration/generate   { brief, canvas_tier, art_style, reply }
 """
 
 from __future__ import annotations
 
+import json as _json
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import providers, skills
+from . import skills
 from .stages import build, validate
 
 router = APIRouter(prefix="/api/illustration", tags=["illustration"])
 
 MAX_REPAIR = 3
-NEGATIVE = {"fkey_clean": "clean"}   # everything else is painterly
+NEGATIVE = {"fkey_clean": "clean"}
 
 
 def _system() -> str:
@@ -38,8 +39,24 @@ def _negative_style(art_style: str) -> str:
     return NEGATIVE.get(art_style, "painterly")
 
 
+def _parse_json(text: str) -> dict:
+    text = text.strip()
+    try:
+        return _json.loads(text)
+    except _json.JSONDecodeError:
+        pass
+    start = text.find("{")
+    end = text.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            return _json.loads(text[start:end + 1])
+        except _json.JSONDecodeError:
+            pass
+    raise Exception("illustration reply is not valid JSON")
+
+
 def generate(brief: str, *, canvas_tier: str = "M", art_style: str = "fkey_painterly",
-             caller=None) -> dict:
+             reply: str | None = None, dry: bool = False) -> dict:
     brief = (brief or "").strip()
     if not brief:
         raise HTTPException(400, "a command is required")
@@ -57,24 +74,19 @@ def generate(brief: str, *, canvas_tier: str = "M", art_style: str = "fkey_paint
         "as this skill defines."
     )
 
-    issue_list: list[dict] = []
-    draft: dict = {}
-    prompt_user = user
-    for _ in range(MAX_REPAIR):
-        if caller is not None:
-            reply = caller("illustration-prompt", system, prompt_user)
-        else:
-            reply = providers.chat(
-                [{"role": "system", "content": system}, {"role": "user", "content": prompt_user}],
-                stage="illustration-prompt",
-                json_mode=True,
-            )
-        draft = providers.parse_json(reply)
-        issue_list = validate.validate_sections(draft)
-        if not validate.errors(issue_list):
-            break
-        lines = [f"- {e['where']}: {e['message']}" for e in validate.errors(issue_list)]
-        prompt_user = user + "\n\n# Fix every one of these and return the full corrected JSON\n" + "\n".join(lines)
+    if dry:
+        return {"dry": True, "system": system, "user": user}
+
+    if not reply:
+        raise HTTPException(400, "illustration needs a reply — call with dry=true first")
+
+    draft = _parse_json(reply)
+    issue_list = validate.validate_sections(draft)
+    errors = validate.errors(issue_list)
+    if errors:
+        lines = "\n".join(f"- {e['where']}: {e['message']}" for e in errors)
+        return {"ok": False, "errors": lines, "issues": issue_list,
+                "canvas_tier": canvas_tier, "art_style": art_style}
 
     draft.setdefault("artist", "fkey" if str(art_style).startswith("fkey") else "")
     prompt = build.compile_sections(draft)
@@ -84,7 +96,7 @@ def generate(brief: str, *, canvas_tier: str = "M", art_style: str = "fkey_paint
         "prompt": prompt,
         "negative": negative,
         "issues": issue_list,
-        "ok": not validate.errors(issue_list),
+        "ok": True,
         "canvas_tier": canvas_tier,
         "art_style": art_style,
     }
@@ -94,11 +106,16 @@ class GenerateIn(BaseModel):
     brief: str
     canvas_tier: str = "M"
     art_style: str = "fkey_painterly"
+    reply: str | None = None
+    dry: bool = False
 
 
 @router.post("/generate", operation_id="illustration_generate")
 def generate_route(body: GenerateIn) -> dict:
-    try:
-        return generate(body.brief, canvas_tier=body.canvas_tier, art_style=body.art_style)
-    except providers.ProviderError as e:
-        raise HTTPException(503, str(e))
+    return generate(
+        body.brief,
+        canvas_tier=body.canvas_tier,
+        art_style=body.art_style,
+        reply=body.reply,
+        dry=body.dry,
+    )

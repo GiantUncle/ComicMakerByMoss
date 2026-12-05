@@ -20,7 +20,7 @@ function copy(text: string) {
   void navigator.clipboard?.writeText(text);
 }
 
-export default function Illustration({ onProviders }: { onProviders?: () => void }) {
+export default function Illustration() {
   const [brief, setBrief] = useState("");
   const [tier, setTier] = useState("M");
   const [style, setStyle] = useState("fkey_painterly");
@@ -168,11 +168,6 @@ export default function Illustration({ onProviders }: { onProviders?: () => void
 
         {error && <Note tone={result && !result.ok ? "warn" : "bad"}>{error}</Note>}
         {note && <Note tone="ok">{note}</Note>}
-        {onProviders && (
-          <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-            모델을 못 부르면 <button className="btn" style={{ marginLeft: 4 }} onClick={onProviders}>프로바이더 설정</button>
-          </span>
-        )}
       </div>
 
       {result && (

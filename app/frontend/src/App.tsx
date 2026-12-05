@@ -7,7 +7,6 @@ import AgentFeed from "./components/AgentFeed";
 import ProductionBoard from "./components/ProductionBoard";
 import ModelMenu from "./components/ModelMenu";
 import Projects from "./screens/Projects";
-import Providers from "./screens/Providers";
 import Illustration from "./screens/Illustration";
 import Wizard from "./screens/Wizard";
 
@@ -239,7 +238,7 @@ export default function App() {
             <span aria-hidden>{THEMES.find((t) => t.id === theme)?.icon ?? "🎨"}</span>
             {THEMES.find((t) => t.id === theme)?.label ?? theme}
           </button>
-          <ModelMenu onChanged={() => window.location.reload()} onProviders={() => setStep(-1)} />
+          <ModelMenu />
         </div>
       </header>
 
@@ -255,8 +254,7 @@ export default function App() {
       )}
 
       <main className="main">
-        {step === -1 && <Providers />}
-        {step === -2 && <Illustration onProviders={() => setStep(-1)} />}
+                {step === -2 && <Illustration />}
         {step === null && (
           <Projects lang={lang} onNew={newProject} onOpen={openProject} />
         )}
@@ -268,7 +266,6 @@ export default function App() {
             onSlug={setSlug}
             onStep={setStep}
             onLang={setLang}
-            onProviders={() => setStep(-1)}
             onChanged={() => setTick((t) => t + 1)}
             follow={follow}
           />

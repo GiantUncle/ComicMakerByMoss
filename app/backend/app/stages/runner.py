@@ -24,7 +24,7 @@ import time as _time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import events, history, pageshape, projects, providers, skills
+from .. import events, history, pageshape, projects, skills
 from . import build, registry, validate
 from .registry import Stage
 
@@ -41,6 +41,27 @@ SHEET_FRAMING = (
 
 class StageError(RuntimeError):
     """A stage cannot run, or the model's reply fails the stage's checks."""
+
+
+
+def _parse_json(text: str) -> Any:
+    """Extract a JSON object from a reply that may have prose around it."""
+    text = text.strip()
+    # try direct parse
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    # try to find the outermost { } or [ ]
+    for opener, closer in [("{", "}"), ("[", "]")]:
+        start = text.find(opener)
+        end = text.rfind(closer)
+        if start >= 0 and end > start:
+            try:
+                return json.loads(text[start:end + 1])
+            except json.JSONDecodeError:
+                continue
+    raise StageError("the model's reply is not valid JSON")
 
 
 # ------------------------------------------------------------------- fs utils
@@ -321,15 +342,14 @@ def _focus_brief(project: dict) -> str:
 
 
 def _ask(stage: Stage, system: str, user: str, caller, json_mode: bool = True) -> Any:
-    if caller is not None:
-        reply = caller(stage.id, system, user)
-    else:
-        reply = providers.chat(
-            [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            stage=stage.id,
-            json_mode=json_mode,
+    if caller is None:
+        raise StageError(
+            f"{stage.id} needs a model reply — no external API. "
+            "Call stages_run with dry=true to get the prompt, "
+            "write the answer, then call again with reply=<text>."
         )
-    return providers.parse_json(reply) if json_mode else reply
+    reply = caller(stage.id, system, user)
+    return _parse_json(reply) if json_mode else reply
 
 
 def _repair_message(base: str, issues: list[dict], feedback: str | None) -> str:

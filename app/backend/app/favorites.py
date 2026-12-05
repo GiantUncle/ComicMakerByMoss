@@ -17,6 +17,7 @@ one list holds every saved prompt regardless of the mode that made it.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -24,9 +25,9 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import providers
+from pathlib import Path as _Path
 
-ROOT = providers.CONFIG / "favorites"
+ROOT = _Path(os.environ.get("CM_CONFIG", _Path.home() / ".comicmaker")) / "favorites"
 router = APIRouter(prefix="/api/favorites", tags=["favorites"])
 
 KINDS = ("illustration", "comic", "manga")

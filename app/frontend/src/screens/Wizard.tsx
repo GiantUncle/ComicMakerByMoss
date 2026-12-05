@@ -41,7 +41,6 @@ export default function Wizard({
   onSlug,
   onStep,
   onLang,
-  onProviders,
   onChanged,
   follow,
 }: {
@@ -51,7 +50,6 @@ export default function Wizard({
   onSlug: (slug: string | null) => void;
   onStep: (n: number) => void;
   onLang: (lang: Lang) => void;
-  onProviders: () => void;
   onChanged?: () => void;
   // the page the pipeline is working on, from the live feed. A stage run is
   // minutes long and touches one page at a time, so the screen follows the work
@@ -229,8 +227,7 @@ export default function Wizard({
         onBlock={setBlock}
             episodePages={(project as any)?.episode_pages ?? 12}
         onRan={refresh}
-        onProviders={onProviders}
-        onPickCut={extra?.onPickCut ?? ((p) => { setPage(p); setTab("preview"); onStep(8); })}
+              onPickCut={extra?.onPickCut ?? ((p) => { setPage(p); setTab("preview"); onStep(8); })}
       />
     );
   }

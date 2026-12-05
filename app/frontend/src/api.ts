@@ -205,17 +205,7 @@ export interface FavoriteBody extends Favorite {
   draft?: Record<string, unknown>;
 }
 
-export interface ProviderInfo {
-  id: string;
-  kind: string;
-  label?: string;
-  base_url: string;
-  api_key_set: boolean;
-  models: Record<string, string>;
-  models_cache?: string[];
-  models_fetched?: string | null;
-  supports_json_mode?: boolean;
-}
+
 
 export interface ModelGroup {
   provider: string;
@@ -232,9 +222,7 @@ export interface ModelCatalog {
   active: { provider?: string; model?: string };
 }
 
-export interface ProvidersPayload extends ModelCatalog {
-  providers: ProviderInfo[];
-}
+
 
 export interface SkillAsset {
   path: string;
@@ -448,36 +436,5 @@ export const api = {
   }) => req<Favorite>("/api/favorites", { method: "POST", body: JSON.stringify(body) }),
   deleteFavorite: (id: string) =>
     req<{ removed: string }>(`/api/favorites/${id}`, { method: "DELETE" }),
-
-  providers: () => req<ProvidersPayload>("/api/providers"),
-  saveProvider: (body: {
-    id: string;
-    label?: string;
-    base_url: string;
-    api_key?: string | null;
-    models?: Record<string, string>;
-    supports_json_mode?: boolean;
-  }) => req<{ id: string; saved: boolean }>("/api/providers", { method: "PUT", body: JSON.stringify(body) }),
-  testProvider: (body: { provider_id?: string; stage?: string; model?: string }) =>
-    req<{ ok: boolean; reply?: string; error?: string }>("/api/providers/test", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-
-  refreshModels: (provider_id?: string) =>
-    req<ProvidersPayload>("/api/providers/models", {
-      method: "POST",
-      body: JSON.stringify({ provider_id: provider_id ?? null }),
-    }),
   models: () => req<ModelCatalog>("/api/models"),
-  favoriteModel: (provider: string, model: string, on?: boolean) =>
-    req<ModelCatalog>("/api/models/favorite", {
-      method: "POST",
-      body: JSON.stringify({ provider, model, on }),
-    }),
-  selectModel: (provider: string, model: string) =>
-    req<ModelCatalog>("/api/models/select", {
-      method: "POST",
-      body: JSON.stringify({ provider, model }),
-    }),
 };

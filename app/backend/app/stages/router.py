@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .. import skills
-from ..providers import ProviderError
 from . import runner
 
 router = APIRouter(prefix="/api/stages", tags=["stages"])
@@ -158,8 +157,6 @@ async def run_stage(body: RunIn) -> dict:
             )
         except runner.StageError as e:
             raise HTTPException(409, str(e))
-        except ProviderError as e:
-            raise HTTPException(503, str(e))
 
 
 def _reply_caller(reply: str | None):
@@ -195,8 +192,6 @@ async def retake_stage(body: RetakeIn) -> dict:
             )
         except runner.StageError as e:
             raise HTTPException(409, str(e))
-        except ProviderError as e:
-            raise HTTPException(503, str(e))
 
 
 class RetakeCutIn(BaseModel):
@@ -230,8 +225,6 @@ async def retake_cut(body: RetakeCutIn) -> dict:
             return await run_in_threadpool(_rebuild, body.page)
         except runner.StageError as e:
             raise HTTPException(409, str(e))
-        except ProviderError as e:
-            raise HTTPException(503, str(e))
 
 
 class RetemplateIn(BaseModel):
@@ -253,8 +246,6 @@ async def retemplate(body: RetemplateIn) -> dict:
             )
         except runner.StageError as e:
             raise HTTPException(409, str(e))
-        except ProviderError as e:
-            raise HTTPException(503, str(e))
 
 
 class PlanTemplateIn(BaseModel):
@@ -297,5 +288,3 @@ async def orchestrate(body: OrchestrateIn) -> dict:
             )
         except runner.StageError as e:
             raise HTTPException(409, str(e))
-        except ProviderError as e:
-            raise HTTPException(503, str(e))

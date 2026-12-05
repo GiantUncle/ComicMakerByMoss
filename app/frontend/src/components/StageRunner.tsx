@@ -1,9 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import {
-  api,
-  type ProviderInfo,
-  type StageStatus,
-} from "../api";
+import { api, type StageStatus } from "../api";
 import StageReview from "./StageReview";
 import { IssueList, Note } from "./ui";
 import { STATE_LABEL, stageState } from "../lib/steps";
@@ -42,7 +38,6 @@ export default function StageRunner({  slug,
   onBlock,
   episodePages,
   onRan,
-  onProviders,
   onPickCut,
 }: {
   slug: string;
@@ -53,11 +48,9 @@ export default function StageRunner({  slug,
   onBlock: (b: number) => void;
   episodePages?: number;
   onRan?: () => void;
-  onProviders?: () => void;
   onPickCut?: (page: number) => void;
 }) {
   const [status, setStatus] = useState<StageStatus | null>(null);
-  const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [selectedPages, setSelectedPages] = useState<number[]>([]);
   const [feedback, setFeedback] = useState("");
   const [planPages, setPlanPages] = useState<number>(episodePages ?? 12);
@@ -88,9 +81,6 @@ export default function StageRunner({  slug,
       .then((rows) => setStatus(rows.find((r) => r.id === stage) ?? null))
       .catch(() => setStatus(null));
     api
-      .providers()
-      .then((r) => setProviders(r.providers))
-      .catch(() => setProviders(null));
   };
 
   useEffect(() => {
@@ -328,8 +318,6 @@ export default function StageRunner({  slug,
   function togglePage(p: number) {
     setSelectedPages((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p].sort((a, b) => a - b)));
   }
-
-  const hasProvider = (providers?.length ?? 0) > 0;
   const meta = status ? STATE_LABEL[stageState(status.state)] : null;
   const st = status ? stageState(status.state) : null;
   const validationFailed =
@@ -434,17 +422,6 @@ export default function StageRunner({  slug,
       {status && stageState(status.state) === "stale" && (
         <Note tone="warn">
           {status.reason || "이전 단계가 변경되어 아래 결과는 낡았습니다."} 다시 실행하면 최신 결과로 교체됩니다.
-        </Note>
-      )}
-
-      {!hasProvider && providers !== null && (status?.state === "ready" || status?.state === "stale") && (
-        <Note tone="warn">
-          프로바이더가 설정되어 있지 않아 모델을 부를 수 없습니다.{" "}
-          {onProviders && (
-            <button className="btn" style={{ marginLeft: "var(--s-2)" }} onClick={onProviders}>
-              프로바이더 설정
-            </button>
-          )}
         </Note>
       )}
 
