@@ -54,10 +54,11 @@ GUIDE = {
         "stages_status": "each stage's status and gates for an episode",
         "stages_contract": "the rules of one stage, before running it",
         "stages_review": "a stage's current output and its validation",
-        "derive_page": "one stored page rebuilt for a language and tier: cuts, figures, lettering, compiled prompt",
+        "derive_page": "one stored page rebuilt for a language and tier: cuts, figures (x/y/w/h, the boxes the checker uses), lettering, compiled prompt",
         "derive_templates": "the active layout catalog (the curated 79 main + the non-duplicate extensions) with origin, frequency, usage, restriction group, dominant cut and polygons. Use only an id it returns; never invent one, one composition per episode",
         "derive_tiers": "canvas tiers and their sizes",
         "pages_get": "one page artifact (conti, sheet, art, prompt) or all of them",
+        "pages_free_space": "free x/y ranges where a carrier can sit inside its cut: faces, looking-room and the other texts are subtracted, and `start_ok` marks the ranges on the reading start side. Call this before placing or moving any text - never guess a bbox",
         "bible_get": "the project's cast pool",
         "skills_list": "the shipped and edited skill documents",
         "skills_get_asset": "one skill document by path",
@@ -104,18 +105,29 @@ GUIDE = {
     "check": {
         "verify_run": (
             "the whole episode through the validation core: pass slug+episode. "
-            "It returns ok, error_count, warning_count, problems, domains and "
-            "parts. Every issue carries level, code, page, domain, where and "
-            "message. A checker crash is a verify.checker-failed error, never "
-            "0/0. Fix issue.page's domain, re-run the stage, then verify again."
+            "It returns ok, error_count, warning_count, groups, next, problems, "
+            "domains and parts. Every issue carries level, code, page, domain, "
+            "where, message; an error also carries why, status, fix_short and "
+            "rule_ref. A checker crash is a verify.checker-failed error, never "
+            "0/0. Start from next: it is the first issue with a fix path."
         ),
+        "issues_explain": (
+            "why each issue exists and the exact MCP calls that repair it: "
+            "observed vs required evidence, fix options (tool + args + edit), "
+            "the stage to rerun, and a status (fixed | unsatisfiable | unmapped "
+            "| judged). Filters: codes, pages (comma separated). Read-only."
+        ),
+        "rules_list": "the validation-rule catalogue: every code and the workflow",
+        "rule_get": "one rule by code: invariant, evidence, fix path, never-list",
+        "issue_workflow": "the fixed loop: verify -> explain -> fix -> rerun -> verify",
         "stages_review": "a single stage's validation, when deciding on a retake",
     },
     "verification": {
-        "core": "app/backend/app/validation/ owns the rules: layout, lettering, flow, composition, objects, captions.",
-        "issue": "level, code, page, domain, where, message. page and domain are authoritative; do not parse where.",
+        "core": "layout, lettering, flow, composition, objects, captions.",
+        "issue": "level, code, page, domain, where, message, plus why/status/fix_short on errors.",
         "crash": "verify.checker-failed is an error; never treat a failed checker as clean or 0/0.",
-        "loop": "fix the page/content named by issue.page/domain, re-run that stage, then verify_run; never change a checker or a threshold to pass.",
+        "loop": "verify_run -> issues_explain -> fix options in order -> rerun the stage -> verify_run. Never change a checker, a threshold or the catalog to pass.",
+        "status": "fixed = a tool path exists; unsatisfiable = report conflict.rules/choices to the human; unmapped = no catalogue entry; judged = warning, report the standard and never invent content.",
     },
     "watch": {
         "projects_events": "the project's live feed (SSE): stage start/end and every write, by the UI or an agent",
@@ -130,7 +142,8 @@ GUIDE = {
         "run it: stages_run (dry=true first for stages that need a model reply; the agent writes the reply and calls again with reply=...)",
         "review: stages_review {stage}",
         "verify: verify_run {slug, episode}",
-        "errors: re-run the failing stage scoped (stages_retake / stages_retake_cut) with the errors verbatim as feedback, then verify again",
+        "errors: issues_explain {slug, ep, codes?, pages?}; read cause + evidence + fix options. Execute fix[0] (tool + args + edit), rerun the named stage, then verify_run.",
+        "unsatisfiable/conflict: do not force a page. Report the two rules and the choices to the human.",
         "still failing: stop and report the errors - never write something unchecked",
     ],
     "rules": [
@@ -288,7 +301,12 @@ GUIDE = {
         ),
         "place": (
             "The placed boxes must read in that plan: RTL right-to-left then "
-            "top-to-bottom; LTR the mirror. Stacked boxes read top to bottom."
+            "top-to-bottom; LTR the mirror. Stacked boxes read top to bottom. "
+            "Before moving any text, read the actual boxes: `derive_page` gives "
+            "each panel's figures x/y/w/h, and `pages_free_space` gives the "
+            "ranges that keep a box off every face, off the space a figure "
+            "looks into, and off the other texts. Place inside a range whose "
+            "`start_ok` is true; never move a box by a centre point."
         ),
         "error": (
             "If the geometry reads in a different order than the conti, "
@@ -351,6 +369,17 @@ GUIDE = {
             "the figure at the centre, or declare `intent` on the cut "
             "(recollection, looking away) when the outward gaze is the beat; "
             "otherwise `character.looks-away`."
+        ),
+        "head_scale": (
+            "Head scale is head_height / cut_height: L >= 45%, M >= 22%, "
+            "S < 22%. A page must carry at least two of L/M/S "
+            "(`page.head-scale-flat`), and when two or more L/M heads exist "
+            "they must sit in different thirds of the page width "
+            "(`page.head-scale-spread`). The reference alternates one large "
+            "face with smaller figures - a page of one zoom is flat. Read the "
+            "actual boxes in one call: `pages_free_space` returns every "
+            "panel box and its head boxes; `derive_page` returns each cut's "
+            "figures x/y/w/h. Never place by a centre point alone."
         ),
     },
     "layout_rule": {

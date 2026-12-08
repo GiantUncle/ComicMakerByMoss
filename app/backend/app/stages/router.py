@@ -15,6 +15,30 @@ from . import runner
 router = APIRouter(prefix="/api/stages", tags=["stages"])
 
 
+def _stage_failure(slug: str, ep: str | None, stage: str,
+                   exc: Exception) -> dict:
+    """A stage failure is data, not a protocol error.
+
+    The full issue list is one call away in issues_explain; this result points
+    there instead of truncating the error into an HTTP detail string.
+    """
+    return {
+        "ok": False,
+        "stage": stage,
+        "error": {
+            "type": "validation_failed",
+            "message": str(exc),
+            "retry": False,
+        },
+        "issues": [{
+            "level": "error", "code": "stage.failed", "where": stage,
+            "page": None, "domain": "system", "message": str(exc),
+        }],
+        "next_action": {"tool": "issues_explain",
+                        "args": {"slug": slug, "ep": ep}},
+    }
+
+
 # --------------------------------------------------------------- write lease
 # A stage run is minutes long and touches every file of a stage. Two writers on
 # the same episode — the browser and an agent driving /mcp — would silently
@@ -159,7 +183,7 @@ async def run_stage(body: RunIn) -> dict:
                 actor=body.actor, caller=caller,
             )
         except runner.StageError as e:
-            raise HTTPException(409, str(e))
+            return _stage_failure(body.slug, body.episode, body.stage, e)
 
 
 def _reply_caller(reply: str | None):
@@ -194,7 +218,7 @@ async def retake_stage(body: RetakeIn) -> dict:
                 caller=caller,
             )
         except runner.StageError as e:
-            raise HTTPException(409, str(e))
+            return _stage_failure(body.slug, body.episode, body.stage, e)
 
 
 class RetakeCutIn(BaseModel):
@@ -227,7 +251,7 @@ async def retake_cut(body: RetakeCutIn) -> dict:
 
             return await run_in_threadpool(_rebuild, body.page)
         except runner.StageError as e:
-            raise HTTPException(409, str(e))
+            return _stage_failure(body.slug, body.episode, "manga-4-conti", e)
 
 
 class RetemplateIn(BaseModel):
@@ -248,7 +272,7 @@ async def retemplate(body: RetemplateIn) -> dict:
                 body.actor,
             )
         except runner.StageError as e:
-            raise HTTPException(409, str(e))
+            return _stage_failure(body.slug, body.episode, "manga-5-layout", e)
 
 
 class PlanTemplateIn(BaseModel):
@@ -269,7 +293,8 @@ async def plan_template(body: PlanTemplateIn) -> dict:
                 body.template_id, body.actor,
             )
         except runner.StageError as e:
-            raise HTTPException(409, str(e))
+            return _stage_failure(body.slug, body.episode,
+                                  "manga-6-page-plan", e)
 
 
 class OrchestrateIn(BaseModel):
@@ -290,4 +315,4 @@ async def orchestrate(body: OrchestrateIn) -> dict:
                 from_n=body.from_n, to_n=body.to_n, actor=body.actor,
             )
         except runner.StageError as e:
-            raise HTTPException(409, str(e))
+            return _stage_failure(body.slug, body.episode, "orchestrate", e)

@@ -27,6 +27,8 @@ def main() -> int:
     ap.add_argument("slug")
     ap.add_argument("--ep", default=None)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--explain", action="store_true",
+                    help="emit why/evidence/fix for every issue")
     args = ap.parse_args()
 
     root = Path(os.environ.get("CM_PROJECTS", REPO / "projects")) / args.slug
@@ -43,6 +45,11 @@ def main() -> int:
         ep = eps[0]
 
     issues = check(args.slug, ep, root)
+    if args.explain:
+        from app.validation.explain import explain_issues
+        print(json.dumps(explain_issues(args.slug, ep, issues, root),
+                         ensure_ascii=False, indent=2))
+        return 1 if validate.errors(issues) else 0
     if args.json:
         print(json.dumps(issues, ensure_ascii=False, indent=2))
     else:

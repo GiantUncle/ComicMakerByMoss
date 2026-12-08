@@ -245,6 +245,65 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
         band = int(cy * 3 / page_h)
         per_cut[n] = {"bb": bb, "nodes": nodes, "sig": (side, flat, band)}
 
+    # the page as a whole: head SCALE, not face position. What a cut shows is
+    # decided by how much of the frame the head fills: a close-up head is a
+    # large share of its cut, a full-body figure a small one. A page whose
+    # heads all fill the same share is the same shot repeated, however the
+    # boxes are spread - the reference alternates large and small heads.
+    page_w = float(mapping.get("width") or 1.0)
+    head_rows: list[dict] = []
+    for n, cut in cuts.items():
+        lp = mapping["assigned"].get(n)
+        if lp is None:
+            continue
+        bb = [float(v) for v in (lp.get("content_bbox") or lp.get("bbox"))]
+        cut_h = max(1.0, bb[3] - bb[1])
+        for f in compose.figure_slots(cut, bb, reading):
+            hb = compose.head_box(f)
+            frac = max(0.0, hb[3] - hb[1]) / cut_h
+            head_rows.append({
+                "id": str(f["id"]), "panel": n, "frac": frac,
+                "cx": (hb[0] + hb[2]) / 2,
+            })
+
+    def scale_of(frac: float) -> str:
+        return "L" if frac >= 0.45 else "M" if frac >= 0.22 else "S"
+
+    if len(head_rows) >= 3:
+        classes = [scale_of(r["frac"]) for r in head_rows]
+        if len(set(classes)) == 1:
+            out.append(issue(
+                "error", "page.head-scale-flat", f"page {page}",
+                f"every head fills {min(r['frac'] for r in head_rows):.0%}-"
+                f"{max(r['frac'] for r in head_rows):.0%} of its cut height "
+                f"({classes[0]}) - the page repeats one zoom; vary close-up / "
+                "medium / wide so it has both a large face and small figures"))
+        big = [r for r in head_rows if scale_of(r["frac"]) in ("L", "M")]
+        if len(big) >= 2:
+            third = lambda cx: 0 if cx < page_w / 3 else \
+                1 if cx < page_w * 2 / 3 else 2
+            names = ("left", "centre", "right")
+            where = {third(r["cx"]) for r in big}
+            if len(where) == 1:
+                out.append(issue(
+                    "error", "page.head-scale-spread", f"page {page}",
+                    f"{len(big)} large faces all sit in the "
+                    f"{names[where.pop()]} third - put the large faces on "
+                    "different sides and keep the small figures elsewhere"))
+    carrier_cx = []
+    for t in conti.get("texts", []):
+        b = t.get("bbox")
+        if (isinstance(b, list) and len(b) == 4
+                and str(t.get("kind")) != "sfx"):
+            carrier_cx.append((float(b[0]) + float(b[2])) / 2)
+    if len(carrier_cx) >= 3:
+        spread = max(carrier_cx) - min(carrier_cx)
+        if spread < page_w * 0.30:
+            out.append(issue(
+                "error", "page.clustered-carriers", f"page {page}",
+                f"{len(carrier_cx)} carriers sit within {spread:.0f}px of a "
+                f"{page_w:.0f}px page - spread the balloons across the page"))
+
     # a new horizontal row resets to the reading side: after a cut ends on the
     # left, the line to the next row must go right (LTR: left), never continue
     order = sorted(per_cut)

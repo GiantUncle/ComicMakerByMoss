@@ -135,6 +135,165 @@ def get_page(slug: str, ep: str, page: int, kind: str = "conti") -> dict:
             "content": json.loads(path.read_text(encoding="utf-8"))}
 
 
+def _overlap_area(a: list[float], b: list[float]) -> float:
+    x = min(a[2], b[2]) - max(a[0], b[0])
+    y = min(a[3], b[3]) - max(a[1], b[1])
+    return max(0.0, x) * max(0.0, y)
+
+
+@router.get("/pages/{page}/free-space", operation_id="pages_free_space")
+def pages_free_space(slug: str, ep: str, page: int,
+                     text_id: str | None = None,
+                     step: float = 8.0,
+                     include_soft: bool = False) -> dict:
+    """Where a carrier may sit: free x/y ranges, not a single centre point.
+
+    For one text (or every text) in a page, this returns the ranges of
+    top-left positions inside its cut where the box touches none of the boxes
+    the checker uses: every figure's face, the space a figure looks into, and
+    the other texts. `start_ok` marks the ranges whose centre is on the reading
+    start side (RTL: right half). `include_soft=true` also subtracts the full
+    figure bodies.
+    """
+    root = _root(slug)
+    conti_path = _artifact(root, ep, page, "conti")
+    if not conti_path.is_file():
+        raise HTTPException(404, f"no conti for page {page}")
+    conti = json.loads(conti_path.read_text(encoding="utf-8"))
+    project = json.loads((root / "project.json").read_text(encoding="utf-8"))
+    mapping = build.assign_panels(conti, project)
+    reading = mapping.get("reading") or "rtl"
+    cuts = {int(p.get("n", 0)): p for p in conti.get("panels") or []}
+    all_texts = conti.get("texts") or []
+
+    panels: dict[int, dict] = {}
+    for n, lp in mapping["assigned"].items():
+        base = [float(v) for v in (lp.get("content_bbox") or lp.get("bbox"))]
+        cut = cuts.get(n, {})
+        hard: list[dict] = []
+        soft: list[dict] = []
+        for f in compose.figure_slots(cut, base, reading):
+            hb = [float(v) for v in compose.head_box(f)]
+            hard.append({"id": f["id"], "part": "head", "box": hb})
+            soft.append({"id": f["id"], "part": "body",
+                         "box": [f["x"], f["y"], f["x"] + f["w"],
+                                 f["y"] + f["h"]]})
+            look = str(f.get("facing") or "")
+            if look in ("left", "right"):
+                room = ([base[0], hb[1], hb[0], hb[3]] if look == "left"
+                        else [hb[2], hb[1], base[2], hb[3]])
+                hard.append({"id": f["id"], "part": "looking-room",
+                             "box": room})
+        for t in all_texts:
+            if int(t.get("panel_ref") or 0) != n:
+                continue
+            b = t.get("bbox")
+            if isinstance(b, list) and len(b) == 4:
+                hard.append({"id": str(t.get("id")), "part": "text",
+                             "box": [float(v) for v in b]})
+        panels[n] = {"bbox": base, "hard": hard, "soft": soft}
+
+    targets = [t for t in all_texts
+               if text_id is None or str(t.get("id")) == text_id]
+    out_texts = []
+    for t in targets:
+        b = t.get("bbox")
+        if not (isinstance(b, list) and len(b) == 4):
+            continue
+        w = float(b[2]) - float(b[0])
+        h = float(b[3]) - float(b[1])
+        n = int(t.get("panel_ref") or 0)
+        pan = panels.get(n)
+        if not pan:
+            continue
+        base = pan["bbox"]
+        obstacles = [o for o in pan["hard"] if o["id"] != str(t.get("id"))]
+        if include_soft:
+            obstacles += pan["soft"]
+        cx = (base[0] + base[2]) / 2
+
+        def fits(x: float, y: float) -> bool:
+            box = [x, y, x + w, y + h]
+            if (box[0] < base[0] - 0.01 or box[1] < base[1] - 0.01
+                    or box[2] > base[2] + 0.01 or box[3] > base[3] + 0.01):
+                return False
+            return all(_overlap_area(box, o["box"]) <= 0 for o in obstacles)
+
+        rows = []
+        y = base[1]
+        while y + h <= base[3] + 0.01:
+            spans: list[list[float]] = []
+            run = None
+            x = base[0]
+            while x + w <= base[2] + 0.01:
+                if fits(x, y):
+                    if run is None:
+                        run = [x, x]
+                    else:
+                        run[1] = x
+                else:
+                    if run is not None:
+                        spans.append(run)
+                        run = None
+                x += step
+            if run is not None:
+                spans.append(run)
+            rows.append((y, spans))
+            y += step
+
+        bands: list[dict] = []
+        for yy, spans in rows:
+            key = tuple((round(a, 1), round(b2, 1)) for a, b2 in spans)
+            if (bands and bands[-1]["key"] == key
+                    and abs(bands[-1]["y"][1] + step - yy) < 0.01):
+                bands[-1]["y"][1] = yy + step
+            else:
+                bands.append({"key": key, "y": [yy, yy + step],
+                              "x": [[a, b2] for a, b2 in spans]})
+        out_bands = []
+        for band in bands:
+            if not band["x"]:
+                continue
+            xr = []
+            for a, b2 in band["x"]:
+                lo_c = a + w / 2
+                hi_c = b2 + w / 2
+                xr.append({
+                    "x": [round(a, 1), round(b2, 1)],
+                    "center": [round(lo_c, 1), round(hi_c, 1)],
+                    "start_ok": bool(hi_c >= cx - 0.01),
+                })
+            out_bands.append({"y": [round(band["y"][0], 1),
+                                    round(band["y"][1], 1)],
+                              "x": xr})
+        out_texts.append({
+            "id": str(t.get("id")),
+            "panel": n,
+            "size": [round(w, 1), round(h, 1)],
+            "cut": [round(v, 1) for v in base],
+            "start_center_x": round(cx, 1),
+            "bands": out_bands[:60],
+            "truncated": len(out_bands) > 60,
+        })
+
+    return {
+        "page": page,
+        "reading": reading,
+        "panels": {
+            str(n): {
+                "bbox": [round(v, 1) for v in p["bbox"]],
+                "hard": [{"id": o["id"], "part": o["part"],
+                          "box": [round(v, 1) for v in o["box"]]}
+                         for o in p["hard"]],
+                "soft": [{"id": o["id"], "part": o["part"],
+                          "box": [round(v, 1) for v in o["box"]]}
+                         for o in p["soft"]],
+            } for n, p in panels.items()
+        },
+        "texts": out_texts,
+    }
+
+
 @router.get("/pages", operation_id="pages_list")
 def list_pages(slug: str, ep: str, kind: str = "summary") -> dict:
     """Every page of an episode in one call - no need to ask page by page.
@@ -369,7 +528,7 @@ class RelayoutIn(BaseModel):
     actor: str = "ui"
 
 
-@router.post("/pages/{page}/relayout", operation_id="pages_relayout")
+@router.post("/pages/{page}/relayout", operation_id="pages_relayout_body")
 def relayout(slug: str, ep: str, page: int, body: RelayoutIn) -> dict:
     """Pick a new cut-split template for one page and write it.
 
@@ -497,7 +656,7 @@ class RewrapIn(BaseModel):
     actor: str = "ui"
 
 
-@router.post("/rewrap", operation_id="pages_rewrap")
+@router.post("/rewrap", operation_id="pages_rewrap_body")
 def rewrap(slug: str, ep: str, body: RewrapIn) -> dict:
     """Recompute only each text's line breaks (boxes and fonts untouched).
 
@@ -518,7 +677,7 @@ class LetteringIn(BaseModel):
     actor: str = "ui"
 
 
-@router.post("/lettering", operation_id="pages_lettering")
+@router.post("/lettering", operation_id="pages_lettering_body")
 def author_lettering(slug: str, ep: str, body: LetteringIn) -> dict:
     """Author every text box of the episode (or of the given pages).
 
@@ -532,3 +691,42 @@ def author_lettering(slug: str, ep: str, body: LetteringIn) -> dict:
         return lettering.author_episode(slug, ep, body.pages, body.actor)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc))
+
+
+# ---------------------------------------------------------------- MCP aliases
+# FastApiMCP flattens a Pydantic body into tool parameters but does not send a
+# JSON body, so a tool generated from a `body: Model` route fails with 422.
+# These query-parameter aliases carry the same operation_id and call the body
+# route; the REST path the UI uses is unchanged.
+def _int_list(raw: str | None) -> list[int] | None:
+    if not raw:
+        return None
+    out = [int(x) for x in raw.split(",") if x.strip().lstrip("-").isdigit()]
+    return out or None
+
+
+@router.post("/pages/{page}/relayout-tool", operation_id="pages_relayout")
+def relayout_tool(slug: str, ep: str, page: int,
+                  focus_panels: str | None = None,
+                  mode: str = "single",
+                  orientation: str | None = None,
+                  category: str | None = None,
+                  rebuild: bool = True,
+                  actor: str = "agent") -> dict:
+    return relayout(slug, ep, page, RelayoutIn(
+        focus_panels=_int_list(focus_panels), mode=mode,
+        orientation=orientation, category=category, rebuild=rebuild,
+        actor=actor))
+
+
+@router.post("/rewrap-tool", operation_id="pages_rewrap")
+def rewrap_tool(slug: str, ep: str, pages: str | None = None,
+                actor: str = "agent") -> dict:
+    return rewrap(slug, ep, RewrapIn(pages=_int_list(pages), actor=actor))
+
+
+@router.post("/lettering-tool", operation_id="pages_lettering")
+def lettering_tool(slug: str, ep: str, pages: str | None = None,
+                   actor: str = "agent") -> dict:
+    return author_lettering(slug, ep, LetteringIn(pages=_int_list(pages),
+                                                  actor=actor))

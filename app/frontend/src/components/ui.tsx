@@ -86,24 +86,39 @@ export function Verdict({
 
 export function IssueList({
   issues,
-  limit = 12,
+  limit,
 }: {
-  issues: { level: string; where: string; message: string }[];
+  issues: {
+    level: string;
+    where: string;
+    message: string;
+    why?: string | null;
+    fix_short?: string | null;
+  }[];
   limit?: number;
 }) {
   if (issues.length === 0) return null;
+  const shown = limit === undefined ? issues : issues.slice(0, limit);
   return (
     <div className="rows">
-      {issues.slice(0, limit).map((i, k) => (
+      {shown.map((i, k) => (
         <div
           key={k}
           className={`card ${i.level === "error" ? "chip--bad" : "chip--warn"}`}
           style={{ padding: "var(--s-2) var(--s-3)", fontSize: "var(--text-sm)" }}
         >
-          {i.level === "error" ? "✕" : "!"} <span className="mono">{i.where}</span> — {i.message}
+          <div>
+            {i.level === "error" ? "✕" : "!"} <span className="mono">{i.where}</span> — {i.message}
+          </div>
+          {i.why && (
+            <div className="muted" style={{ marginTop: 2 }}>왜: {i.why}</div>
+          )}
+          {i.fix_short && (
+            <div className="muted" style={{ marginTop: 2 }}>수정: {i.fix_short}</div>
+          )}
         </div>
       ))}
-      {issues.length > limit && (
+      {limit !== undefined && issues.length > limit && (
         <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
           외 {issues.length - limit}건
         </span>
