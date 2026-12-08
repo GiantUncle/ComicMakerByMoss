@@ -1,9 +1,9 @@
 ---
 name: Comic 1 Brief
-description: Stage 1 of the comic pipeline, run once per episode. Locks the episode's short moment-sequence into episodes/<ep>/source/brief.md — either the user's own few beats, or prose authored from a premise, a genre or an outline. Use when starting a comic episode or replacing its brief.
+description: Run once per episode. Locks the episode's short moment-sequence into episodes/<ep>/source/brief.md — either the user's own few beats, or prose authored from a premise, a genre or an outline. Use when starting a comic episode or replacing its brief.
 ---
 
-# Stage 1 — Brief
+# Brief
 
 A comic is a short sequence of still moments (see `../manga-craft/twitter-comic.md`).
 This stage fixes **what those moments are**, in a few lines of prose. It is the
@@ -28,7 +28,7 @@ story comes from.
      wants, what the small shift is (the beat that turns the exchange).
    - It is a storyboard seed, not a short story: a handful of sentences a
      storyboarder can cut into four still frames.
-   - Write enough that stage 5 can number the frames, but do not spend a scene.
+   - Write enough to number the frames, but do not spend a scene.
 
 4. Save `source/brief.md` and stamp `source/APPROVED`.
 
@@ -39,4 +39,4 @@ story comes from.
 
 ## Hand over
 
-Say the brief is locked. **Stage 3 (`manga-3-bible`)** is next.
+Say the brief is locked.

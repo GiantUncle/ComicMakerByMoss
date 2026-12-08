@@ -78,6 +78,8 @@
   --overlay:    rgba(17, 24, 39, 0.45);
   --panel-preview-bg: #f3f4f6;
   --panel-preview-line: #9ca3af;
+  /* the page's own ink: cuts, narration, balloons, words, effects */
+  --panel-ink: #000000;
 }
 
 /* ----------------------------------------------------------------- dark ---- */
@@ -109,6 +111,7 @@
   --overlay:    rgba(0, 0, 0, 0.6);
   --panel-preview-bg: #10131a;
   --panel-preview-line: #6b7280;
+  --panel-ink: #000000;
 }
 
 /* Respect the OS when the user has not chosen. */
@@ -124,6 +127,7 @@
     --success: #4ade80; --warning: #fbbf24; --danger: #f87171;
     --overlay: rgba(0,0,0,0.6);
     --panel-preview-bg: #10131a; --panel-preview-line: #6b7280;
+    --panel-ink: #000000;
   }
 }
 

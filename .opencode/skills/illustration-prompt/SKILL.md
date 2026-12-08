@@ -1,6 +1,6 @@
 ---
 name: Illustration Prompt
-description: Turns a one-line command into a finished Type B illustration prompt for MOSS-Image — a sectioned <|...|> prompt with one style section and one section per region, no JSON and no boxes. Used by the top-level illustration tool, which is not a project. Use when the user asks for an illustration prompt, a key visual, a character sheet, or a split composition.
+description: Turns a one-line command into a finished Type B illustration prompt for MOSS-Image — a sectioned <|...|> prompt with one style section and one section per region, no JSON and no boxes. Use when the user asks for an illustration prompt, a key visual, a character sheet, or a split composition.
 ---
 
 # Illustration Prompt (Type B)

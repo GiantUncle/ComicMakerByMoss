@@ -1,9 +1,9 @@
 ---
 name: Manga 4 Ref Sheets
-description: Stage 4 of the manga pipeline. Writes one appearance-only reference-sheet prompt per character into projects/<slug>/bible/characters/<name-slug>/, or takes a supplied image, and stamps bible/SHEETS_APPROVED. Extends only for characters that have no sheet yet. Use after the bible is approved, or when the wizard hands over stage 4.
+description: Writes one appearance-only reference-sheet prompt per character into projects/<slug>/bible/characters/<name-slug>/, or takes a supplied image, and stamps bible/SHEETS_APPROVED. Extends only for characters that have no sheet yet. Use after the bible is approved.
 ---
 
-# Stage 4 — Reference sheets
+# Reference sheets
 
 **Requires** — `bible/APPROVED`, and the episode's `cast`.
 **Produces** — `projects/<slug>/bible/characters/<name-slug>/sheet.prompt.txt` or
@@ -57,4 +57,4 @@ wiring rules are in `../manga-craft/character-consistency.md` §4.
 
 ## Hand over
 
-Say which branch ran, and that **stage 5 (`manga-5-plan`)** is next.
+Say which branch ran.

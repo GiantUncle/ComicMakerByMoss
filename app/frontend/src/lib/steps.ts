@@ -5,9 +5,10 @@
  * 2 프로젝트 설정 (project)
  * 3 캐스트 (project)
  * 4 레퍼런스 시트 (project)
- * 5 페이지 계획 (episode)
- * 6 콘티 (episode)      — AI 설계 + 만화가가 페이지를 그림 + 코드가 프롬프트로 내보냄
- * 7 프롬프트 (episode)  — 원고 미리보기/페이지 손보기 (+ MOSS-Image 프롬프트)
+ * 5 콘티 (episode)      — AI가 스토리를 페이지로 나누고 컷·모양·대사·연출을 설계.
+ *                         페이지 계획은 이 콘티에서 자동 파생되므로 같은 화면에서
+ *                         함께 보여준다 (별도 단계·메뉴가 아니다).
+ * 6 레이아웃 (episode)   — 콘티의 모양에 맞춰 칸막이를 맞추고, 원고·프롬프트까지
  *
  * Internal creation state may still use step 1 in the wizard when no project exists.
  */
@@ -61,27 +62,19 @@ export const MANGA_STEPS: StepMeta[] = [
   },
   {
     n: 5,
-    label: "페이지 계획",
-    scope: "episode",
-    blurb:
-      "소설을 읽고 내용을 페이지에 나눠 담는 단계입니다. 페이지마다 무엇을 그릴지(story job) · 컷 수 · 읽기가 무엇을 알고 무엇을 새로 알아야 하는지 · 페이지를 넘기는 훅을 정하고, 그 페이지의 성격에 맞는 페이지 템플릿을 골라 template_suggestion으로 남깁니다. 여기서 컷을 실제로 자르는 게 아니라, 각 페이지에 어떤 성격의 칸막이를 쓸지 미리 정하는 단계입니다.",
-    stages: ["manga-5-plan"],
-  },
-  {
-    n: 6,
     label: "콘티",
     scope: "episode",
     blurb:
-      "설계도(콘티)를 그리는 단계입니다. 컷마다 샷 · 앵글 · 행동(beat)과 대사·내레이션·효과음 3개국어를 적고, 이어서 만화가가 그 콘티를 보고 각 페이지를 실제로 그립니다 — 컷마다 무엇이 어떻게 보이는지, 배경을 넣을지 인물만 강조할지, 누가 어디에 서는지, 빛과 표정까지. 4페이지씩 블록으로 만듭니다.",
-    stages: ["manga-6-conti", "manga-7-sheets", "manga-8-artwork", "manga-9-prompts"],
+      "스토리를 페이지로 나누고 컷을 실제로 설계하는 단계입니다. 페이지마다 성격(page_type) · 리듬 · 포커스 컷 · 컷마다 필요한 모양(shape)을 정하고, 샷 · 앵글 · 행동(beat)과 대사·내레이션·효과음 3개국어를 적습니다. 레이아웃 템플릿은 여기서 고르지 않습니다 — 컷과 모양이 먼저이고, 칸막이는 그다음 단계가 맞춥니다. 4페이지씩 블록으로 만듭니다. 페이지 계획(페이지 수·역할·읽기 상태·넘김 훅·컷 모양 검사)은 이 콘티에서 자동으로 파생되어 같은 화면 아래에 함께 표시됩니다.",
+    stages: ["manga-5-conti"],
   },
   {
-    n: 7,
-    label: "프롬프트",
+    n: 6,
+    label: "레이아웃",
     scope: "episode",
     blurb:
-      "만화가가 그린 페이지를 MOSS-Image가 바로 읽는 프롬프트(prompt.txt · negative.txt)로 내보내는 단계입니다. 언어를 바꾸면 여기서 다시 내보내며, 번역하지 않습니다. 원고 미리보기와 페이지 손보기도 이 단계 안에서 합니다.",
-    stages: ["manga-9-prompts"],
+      "콘티가 요구한 모양에 맞춰 실제 칸막이를 고르는 단계입니다. 포커스 컷이 가장 큰 패널이 되고 각 컷의 shape를 만족하는 카탈로그 레이아웃을 찾아 패널 상자를 만들고, 이어서 만화가가 페이지를 그리고 코드가 MOSS-Image 프롬프트로 내보냅니다. 맞는 레이아웃이 없으면 페이지를 억지로 끼우지 않고 실패로 보고합니다.",
+    stages: ["manga-7-layout", "manga-8-artwork", "manga-9-prompts"],
   },
 ];
 
@@ -136,8 +129,8 @@ export const COMIC_STEPS: StepMeta[] = [
     label: "장면",
     scope: "episode",
     blurb:
-      "프레임마다 그림을 글로 그리고 대사·내레이션을 3개국어로 씁니다. 이어서 프롬프트가 컴파일됩니다.",
-    stages: ["comic-6-scene", "comic-7-prompts"],
+      "프레임마다 그림을 글로 그리고 대사·내레이션을 3개국어로 씁니다.",
+    stages: ["comic-6-scene"],
   },
   {
     n: 7,

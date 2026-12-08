@@ -11,29 +11,42 @@ Areas, one router each:
 
 from __future__ import annotations
 
+import threading
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import bible, events, favorites, history, illustration, projects, skills, verify
+from . import bible, events, favorites, guide, history, illustration, pages, projects, skills, verify
+from . import assessment
 from .derive.router import router as derive_router
 from .stages.router import router as stages_router
 from fastapi_mcp import FastApiMCP
 
 app = FastAPI(title="ComicMaker", version="0.3.0")
 
+# an agent (or a script) writes the project straight to disk; the live feed
+# must still see it, so a background thread watches the project files
+threading.Thread(
+    target=events.watch_projects, args=(projects.PROJECTS,), daemon=True, name="project-watch"
+).start()
+
 # The Vite dev server may land on a different port (5173 in use -> 5174). Any
 # localhost origin is fine for a local tool, so match the host, not one port.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    # a local tool: any browser origin may call it (Vite may land on another
+    # port, and the user may open the app from a LAN address).
+    allow_origins=["*"],
+    allow_origin_regex=r"https?://.*",
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 app.include_router(projects.router)
+app.include_router(assessment.router)
+app.include_router(pages.router)
 app.include_router(bible.router)
 app.include_router(derive_router)
 app.include_router(stages_router)
@@ -88,11 +101,27 @@ def health() -> dict:
     }
 
 
+# -------------------------------------------------------------------- guide
+@app.get("/api/guide", operation_id="mcp_guide")
+def mcp_guide() -> dict:
+    """How to drive this pipeline through MCP - read this first.
+
+    Every need of an agent has a tool here: to know something, read it with a
+    tool; to change something, run the tool that owns it. Opening project
+    files on disk is never the way - if a tool for a need is missing, the tool
+    surface is what gets fixed, not worked around.
+    """
+    return guide.GUIDE
+
+
 # --------------------------------------------------------------------- skills
 
 @app.get("/api/skills", operation_id="skills_list")
 def list_skills() -> list[dict]:
-    return skills.list_assets()
+    return [
+        {"path": a.path, "kind": a.kind, "edited": a.edited, "bytes": a.bytes}
+        for a in skills.list_assets()
+    ]
 
 
 @app.get("/api/skills/asset", operation_id="skills_get_asset")

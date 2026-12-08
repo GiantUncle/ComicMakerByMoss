@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "scope": "Project default: five-panel-centric pages, with 4/6 as secondary and 2/3 for impact beats.",
+  "hardRules": {
+    "horizontalThree": {
+      "enabled": true,
+      "restrictionGroup": "horizontal-three",
+      "includeDiagonalVariants": true,
+      "minimumInterveningPages": 4,
+      "rollingWindowPages": 20,
+      "maximumInWindow": 3
+    },
+    "mostCommonPanelCount": 5,
+    "adjacentIdentical": true
+  },
+  "recommended": {
+    "panelMix": {
+      "5": 60,
+      "4": 20,
+      "6": 10,
+      "3": 8,
+      "2": 2
+    },
+    "diagonalMaxPer20": 1,
+    "explainOnce": true
+  },
+  "selectionWorkflow": [
+    "Decide the emotional change and focal moment of the page.",
+    "Choose the panel count from the information, not from the template list.",
+    "Five panels is the base; four and six are secondary; two and three are for impact beats.",
+    "Filter by purpose and shape (tall/wide/focus).",
+    "Prefer the main catalog; use an extension when it adds a shape or purpose the main lacks.",
+    "Prefer a template that makes the focus cut the largest; if none, use a custom layout.",
+    "Check adjacent pages and restriction windows.",
+    "Write the choice and reason; never invent an ID."
+  ]
+}

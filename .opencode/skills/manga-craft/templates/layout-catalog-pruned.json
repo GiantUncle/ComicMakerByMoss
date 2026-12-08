@@ -1,0 +1,1141 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-08",
+  "count": 189,
+  "pruned": [
+    {
+      "id": "FULL1",
+      "similar_to": "P1-splash",
+      "score": 1.0,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "DAN3",
+      "similar_to": "P3-horizontal-straight",
+      "score": 0.997,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "T_JI",
+      "similar_to": "P3-12-straight",
+      "score": 0.996,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "TA_NOJI",
+      "similar_to": "P4-22-stagger",
+      "score": 0.982,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "YONKOMA",
+      "similar_to": "P4-22-stagger",
+      "score": 0.982,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "T3C",
+      "similar_to": "P4-211",
+      "score": 0.966,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "T3B",
+      "similar_to": "HALF_SPLASH",
+      "score": 0.966,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_2_diagonal_01",
+      "similar_to": "P2-half",
+      "score": 0.982,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_diagonal_05",
+      "similar_to": "P2-half",
+      "score": 0.976,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_diagonal_06",
+      "similar_to": "P2-half",
+      "score": 0.974,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_diagonal_07",
+      "similar_to": "P2-half",
+      "score": 0.98,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_special_02",
+      "similar_to": "P2-top-square",
+      "score": 0.973,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_special_01",
+      "similar_to": "catalog_2_special_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_2_straight_01",
+      "similar_to": "P2-half",
+      "score": 0.989,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_diagonal_03",
+      "similar_to": "catalog_2_straight_02",
+      "score": 0.991,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_2_straight_03",
+      "similar_to": "P2-top-square",
+      "score": 0.982,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_straight_04",
+      "similar_to": "P2-bottom-square",
+      "score": 0.982,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_straight_02",
+      "similar_to": "catalog_2_straight_05",
+      "score": 0.97,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_2_straight_07",
+      "similar_to": "P2-half",
+      "score": 0.985,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_diagonal_01",
+      "similar_to": "P3-horizontal-straight",
+      "score": 0.979,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_diagonal_03",
+      "similar_to": "P3-21-lean-right",
+      "score": 0.968,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_diagonal_05",
+      "similar_to": "P3-12-straight",
+      "score": 0.976,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_diagonal_06",
+      "similar_to": "P3-12-straight",
+      "score": 0.977,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_diagonal_07",
+      "similar_to": "P3-12-straight",
+      "score": 0.979,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_special_02",
+      "similar_to": "P3-12-straight",
+      "score": 0.977,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_special_01",
+      "similar_to": "catalog_3_special_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_3_special_06",
+      "similar_to": "catalog_3_special_03",
+      "score": 0.987,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_3_straight_01",
+      "similar_to": "P3-horizontal-straight",
+      "score": 0.989,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_straight_02",
+      "similar_to": "P3-12-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_straight_03",
+      "similar_to": "P3-21-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_3_straight_04",
+      "similar_to": "catalog_3_diagonal_04",
+      "score": 0.988,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_3_straight_05",
+      "similar_to": "catalog_3_special_03",
+      "score": 0.993,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "DAN4",
+      "similar_to": "catalog_4_diagonal_01",
+      "score": 0.981,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_diagonal_01",
+      "similar_to": "catalog_4_diagonal_02",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_diagonal_03",
+      "similar_to": "catalog_4_diagonal_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_diagonal_05",
+      "similar_to": "P4-22-stagger-reverse",
+      "score": 0.971,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_4_diagonal_07",
+      "similar_to": "P4-22-stagger-reverse",
+      "score": 0.972,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_4_special_01",
+      "similar_to": "catalog_4_special_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_special_06",
+      "similar_to": "catalog_4_special_03",
+      "score": 0.988,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_straight_01",
+      "similar_to": "catalog_4_diagonal_02",
+      "score": 0.987,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_straight_02",
+      "similar_to": "P4-22-stagger",
+      "score": 0.979,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "T3D",
+      "similar_to": "catalog_4_straight_03",
+      "score": 0.987,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_straight_04",
+      "similar_to": "P4-211",
+      "score": 0.991,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_4_straight_06",
+      "similar_to": "catalog_4_special_03",
+      "score": 0.993,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_diagonal_01",
+      "similar_to": "catalog_5_diagonal_02",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_diagonal_03",
+      "similar_to": "catalog_5_diagonal_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_diagonal_05",
+      "similar_to": "P5-122-equal-normal-straight",
+      "score": 0.977,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_5_diagonal_06",
+      "similar_to": "P5-122-equal-normal-straight",
+      "score": 0.977,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_5_diagonal_07",
+      "similar_to": "P5-122-equal-normal-straight",
+      "score": 0.979,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_5_special_01",
+      "similar_to": "catalog_5_special_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_special_06",
+      "similar_to": "catalog_5_special_03",
+      "score": 0.989,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_straight_01",
+      "similar_to": "catalog_5_diagonal_02",
+      "score": 0.986,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_straight_02",
+      "similar_to": "P5-122-equal-normal-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_5_straight_03",
+      "similar_to": "P5-212-equal-normal-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_5_straight_04",
+      "similar_to": "P5-221-equal-normal-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_6_diagonal_03",
+      "similar_to": "catalog_6_diagonal_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_6_diagonal_05",
+      "similar_to": "P6-222-shift-1",
+      "score": 0.971,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_6_diagonal_06",
+      "similar_to": "P6-222-shift-1",
+      "score": 0.968,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_6_diagonal_07",
+      "similar_to": "P6-222-shift-1",
+      "score": 0.971,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_6_special_01",
+      "similar_to": "catalog_6_special_04",
+      "score": 1.0,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_6_special_06",
+      "similar_to": "catalog_6_special_03",
+      "score": 0.99,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_6_straight_01",
+      "similar_to": "catalog_6_diagonal_01",
+      "score": 0.985,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_6_straight_02",
+      "similar_to": "P6-222-shift-1",
+      "score": 0.983,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_01",
+      "similar_to": "P2-bottom-square",
+      "score": 0.968,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_02",
+      "similar_to": "P2-bottom-square",
+      "score": 0.98,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_03",
+      "similar_to": "P2-bottom-square",
+      "score": 0.99,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_04",
+      "similar_to": "P2-bottom-square",
+      "score": 0.978,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_05",
+      "similar_to": "P2-bottom-square",
+      "score": 0.966,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_06",
+      "similar_to": "P2-half",
+      "score": 0.988,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_07",
+      "similar_to": "P2-top-square",
+      "score": 0.973,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_08",
+      "similar_to": "P2-top-square",
+      "score": 0.985,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_09",
+      "similar_to": "P2-top-square",
+      "score": 0.986,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_2_10",
+      "similar_to": "P2-top-square",
+      "score": 0.974,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_2_straight_06",
+      "similar_to": "normal_2_11",
+      "score": 0.969,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_2_12",
+      "similar_to": "normal_2_11",
+      "score": 0.988,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_2_13",
+      "similar_to": "normal_2_11",
+      "score": 0.976,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_2_15",
+      "similar_to": "normal_2_14",
+      "score": 0.988,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_2_16",
+      "similar_to": "catalog_2_straight_05",
+      "score": 0.97,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_2_17",
+      "similar_to": "catalog_2_straight_05",
+      "score": 0.982,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_2_18",
+      "similar_to": "catalog_2_straight_05",
+      "score": 0.994,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_2_straight_05",
+      "similar_to": "normal_2_19",
+      "score": 0.987,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_2_19",
+      "similar_to": "normal_2_20",
+      "score": 0.988,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_3_01",
+      "similar_to": "P3-horizontal-straight",
+      "score": 0.991,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_3_02",
+      "similar_to": "P3-12-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_3_03",
+      "similar_to": "P3-21-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_3_04",
+      "similar_to": "catalog_3_diagonal_04",
+      "score": 0.985,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_3_05",
+      "similar_to": "P3-horizontal-straight",
+      "score": 0.968,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_3_06",
+      "similar_to": "T_JI2",
+      "score": 0.965,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_3_diagonal_04",
+      "similar_to": "normal_3_08",
+      "score": 0.973,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_3_09",
+      "similar_to": "P3-horizontal-straight",
+      "score": 0.97,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_3_08",
+      "similar_to": "normal_3_12",
+      "score": 0.971,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_3_07",
+      "similar_to": "normal_3_15",
+      "score": 0.977,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_3_straight_07",
+      "similar_to": "normal_3_17",
+      "score": 0.983,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_3_10",
+      "similar_to": "normal_3_18",
+      "score": 0.981,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_3_11",
+      "similar_to": "normal_3_19",
+      "score": 0.981,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_4_01",
+      "similar_to": "catalog_4_diagonal_02",
+      "score": 0.983,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_4_02",
+      "similar_to": "P4-22-stagger",
+      "score": 0.979,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_4_straight_03",
+      "similar_to": "normal_4_03",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_4_04",
+      "similar_to": "P4-211",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_4_straight_05",
+      "similar_to": "normal_4_05",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_4_06",
+      "similar_to": "catalog_4_special_02",
+      "score": 0.98,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_diagonal_02",
+      "similar_to": "normal_4_08",
+      "score": 0.976,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_4_12",
+      "similar_to": "HALF_SPLASH",
+      "score": 0.969,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_4_special_02",
+      "similar_to": "normal_4_13",
+      "score": 0.977,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_4_08",
+      "similar_to": "normal_4_15",
+      "score": 0.982,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_5_01",
+      "similar_to": "P5-122-equal-normal-straight",
+      "score": 0.993,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_5_02",
+      "similar_to": "P5-212-equal-normal-straight",
+      "score": 0.992,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_5_03",
+      "similar_to": "P5-221-equal-normal-straight",
+      "score": 0.993,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "T4B",
+      "similar_to": "normal_5_05",
+      "score": 0.987,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_straight_05",
+      "similar_to": "normal_5_08",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_straight_06",
+      "similar_to": "normal_5_09",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_5_straight_07",
+      "similar_to": "normal_5_10",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_5_11",
+      "similar_to": "catalog_5_diagonal_02",
+      "score": 0.982,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_5_14",
+      "similar_to": "P5-221-rl-short-straight",
+      "score": 0.971,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "normal_5_04",
+      "similar_to": "normal_5_15",
+      "score": 0.972,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_5_05",
+      "similar_to": "normal_5_16",
+      "score": 0.967,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_5_17",
+      "similar_to": "normal_5_06",
+      "score": 0.97,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_5_07",
+      "similar_to": "normal_5_18",
+      "score": 0.97,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_6_01",
+      "similar_to": "P6-222-shift-1",
+      "score": 0.983,
+      "reason": "duplicate of main"
+    },
+    {
+      "id": "catalog_6_straight_04",
+      "similar_to": "normal_6_02",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_6_straight_05",
+      "similar_to": "normal_6_03",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "T4C",
+      "similar_to": "normal_6_07",
+      "score": 0.978,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "catalog_6_straight_03",
+      "similar_to": "normal_6_13",
+      "score": 0.997,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "normal_6_14",
+      "similar_to": "catalog_6_diagonal_01",
+      "score": 0.982,
+      "reason": "duplicate extension"
+    },
+    {
+      "id": "FX-breakout-right",
+      "similar_to": "FX-breakout-left",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "FX-time-shrink",
+      "similar_to": "FX-time-grow",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P2-half",
+      "similar_to": "P2-bottom-square",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P2-large-bottom",
+      "similar_to": "P2-bottom-square",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P2-top-square",
+      "similar_to": "P2-large-top",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P3-12-lean-right",
+      "similar_to": "P3-12-lean-left",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P3-12-straight",
+      "similar_to": "P3-12-lean-left",
+      "score": 0.995,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P3-21-lean-right",
+      "similar_to": "P3-21-lean-left",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P3-21-straight",
+      "similar_to": "P3-21-lean-left",
+      "score": 0.995,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P3-horizontal-straight",
+      "similar_to": "P3-horizontal-down-right",
+      "score": 0.995,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P3-horizontal-up-right",
+      "similar_to": "P3-horizontal-down-right",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P4-22-stagger-reverse",
+      "similar_to": "P4-22-stagger",
+      "score": 0.969,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-equal-normal-diag-r",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-equal-normal-straight",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.994,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-equal-short-diag-l",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.979,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-equal-short-diag-r",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.979,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-equal-short-straight",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.973,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-lr-normal-diag-l",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-lr-normal-diag-r",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-lr-normal-straight",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-lr-short-diag-l",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-lr-short-diag-r",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-lr-short-straight",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-rl-normal-diag-l",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-rl-normal-diag-r",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-rl-normal-straight",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-rl-short-diag-l",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-rl-short-diag-r",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-122-rl-short-straight",
+      "similar_to": "P5-122-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-equal-normal-diag-l",
+      "similar_to": "FX-breakout-left",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-equal-normal-diag-r",
+      "similar_to": "FX-breakout-left",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-equal-normal-straight",
+      "similar_to": "FX-breakout-left",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-equal-short-diag-l",
+      "similar_to": "FX-breakout-left",
+      "score": 0.975,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-equal-short-diag-r",
+      "similar_to": "FX-breakout-left",
+      "score": 0.975,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-equal-short-straight",
+      "similar_to": "FX-breakout-left",
+      "score": 0.975,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-lr-normal-diag-l",
+      "similar_to": "FX-breakout-left",
+      "score": 0.975,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-lr-normal-diag-r",
+      "similar_to": "FX-breakout-left",
+      "score": 0.975,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-lr-normal-straight",
+      "similar_to": "FX-breakout-left",
+      "score": 0.975,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-lr-short-diag-r",
+      "similar_to": "P5-212-lr-short-diag-l",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-lr-short-straight",
+      "similar_to": "P5-212-lr-short-diag-l",
+      "score": 0.994,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-rl-normal-diag-l",
+      "similar_to": "FX-breakout-left",
+      "score": 0.994,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-rl-normal-diag-r",
+      "similar_to": "FX-breakout-left",
+      "score": 0.994,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-rl-normal-straight",
+      "similar_to": "FX-breakout-left",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-rl-short-diag-l",
+      "similar_to": "FX-breakout-left",
+      "score": 0.981,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-rl-short-diag-r",
+      "similar_to": "FX-breakout-left",
+      "score": 0.981,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-212-rl-short-straight",
+      "similar_to": "FX-breakout-left",
+      "score": 0.987,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-equal-normal-diag-r",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 1.0,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-equal-normal-straight",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.994,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-equal-short-diag-l",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.979,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-equal-short-diag-r",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.979,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-equal-short-straight",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.973,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-lr-normal-diag-l",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-lr-normal-diag-r",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-lr-normal-straight",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-lr-short-diag-l",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-lr-short-diag-r",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-lr-short-straight",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-rl-normal-diag-l",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-rl-normal-diag-r",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-rl-normal-straight",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.988,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-rl-short-diag-l",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-rl-short-diag-r",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P5-221-rl-short-straight",
+      "similar_to": "P5-221-equal-normal-diag-l",
+      "score": 0.966,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P6-222-shift-2",
+      "similar_to": "P6-222-shift-1",
+      "score": 0.978,
+      "reason": "duplicate composition"
+    },
+    {
+      "id": "P6-222-shift-3",
+      "similar_to": "P6-222-shift-1",
+      "score": 0.99,
+      "reason": "duplicate composition"
+    }
+  ]
+}

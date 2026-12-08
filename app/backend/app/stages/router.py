@@ -69,6 +69,9 @@ def stage_contract(stage: str) -> dict:
         contract = (skills.read_asset(f"{stage}/SKILL.md").get("content") or "").strip()
     except Exception:                                     # pragma: no cover
         contract = ""
+    if not contract and st.mode == "deterministic":
+        contract = ("Deterministic stage. It has no model contract and no separate "
+                    "skill; it is derived inside the step that writes its input.")
     craft = {}
     for name in st.craft:
         try:
@@ -210,17 +213,20 @@ async def retake_cut(body: RetakeCutIn) -> dict:
         try:
             def _rebuild(page: int) -> dict:
                 conti = runner.run(
-                    body.slug, "manga-6-conti", ep=body.episode,
+                    body.slug, "manga-5-conti", ep=body.episode,
                     cuts=[{"page": page, "n": body.panel}],
                     feedback=body.feedback or None, actor=body.actor,
                 )
-                sheet = runner.run(body.slug, "manga-7-sheets", ep=body.episode,
+                plan = runner.run(body.slug, "manga-6-page-plan", ep=body.episode,
+                                  actor=body.actor)
+                sheet = runner.run(body.slug, "manga-7-layout", ep=body.episode,
                                    pages=[page], actor=body.actor)
                 art = runner.run(body.slug, "manga-8-artwork", ep=body.episode,
                                  pages=[page], actor=body.actor)
                 prompts = runner.run(body.slug, "manga-9-prompts", ep=body.episode,
                                      pages=[page], actor=body.actor)
-                return {"conti": conti, "sheet": sheet, "art": art, "page": prompts}
+                return {"conti": conti, "plan": plan, "sheet": sheet,
+                        "art": art, "page": prompts}
 
             return await run_in_threadpool(_rebuild, body.page)
         except runner.StageError as e:

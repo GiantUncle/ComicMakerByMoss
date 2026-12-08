@@ -64,6 +64,8 @@ ITEM_FIELDS = {
     "colors",
     # Reference wiring: consumed by the render step, dropped from the prompt.
     "ref_id",
+    # Connected-balloon group: the id of the first balloon this one joins.
+    "chain",
 }
 COMPILED_ROOT_FIELDS = {
     "summary",
@@ -186,11 +188,10 @@ def to_absolute_xyxy(box, width: int, height: int, location: str):
     )
     x1, y1, x2, y2 = box
     require(x1 < x2 and y1 < y2, f"{location} must have positive width and height")
-    require(
-        0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height,
-        f"{location} exceeds the {width}x{height} canvas "
-        f"(got x {x1}..{x2}, y {y1}..{y2})",
-    )
+    # A box that runs past the canvas is drawn where it is declared. The
+    # compiler does not judge or clamp it: refitting the page is not its job,
+    # and refusing to compile would hide the page instead of showing the
+    # error. The checker reports `text.partly-outside` for it.
     return x1, y1, x2, y2
 
 
@@ -226,10 +227,8 @@ def from_centered_yxyx(box, width: int, height: int, location: str):
     abs_x1 = x1 + width // 2
     abs_y2 = y2 + height // 2
     abs_x2 = x2 + width // 2
-    require(
-        0 <= abs_x1 < abs_x2 <= width and 0 <= abs_y1 < abs_y2 <= height,
-        f"{location} exceeds the {width}x{height} canvas",
-    )
+    # centred input: a box that lands outside is kept where it lands, so the
+    # page still compiles and the checker can report it
     return abs_x1, abs_y1, abs_x2, abs_y2
 
 
@@ -364,7 +363,7 @@ def compile_layout(draft) -> dict:
         entry = {
             key: value
             for key, value in item.items()
-            if key in ("label", "caption", "text", "tags", "palette")
+            if key in ("label", "caption", "text", "tags", "palette", "chain")
         }
         entry["bbox"] = to_centered_yxyx(item["bbox"], width, height, f"{location}.bbox")
         compiled_items.append(entry)

@@ -44,8 +44,6 @@ export default function App() {
   const [project, setProject] = useState<ProjectSummary | null>(null);
   const [stages, setStages] = useState<StageStatus[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
-  // the last project step, so toggling back from a tool returns where the user was
-  const [lastStep, setLastStep] = useState<number>(2);
   // a light project switcher — a popover, not a trip to the home page
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [allProjects, setAllProjects] = useState<ProjectSummary[]>([]);
@@ -57,18 +55,31 @@ export default function App() {
   // `follow` carries the page number a change touched, so the step screen can
   // move to where the work is happening instead of waiting to be told.
   const [follow, setFollow] = useState<{ page: number; nonce: number } | null>(null);
-  const { events, working, connected } = useLiveFeed(slug, {
+  const { events, working, progress, connected } = useLiveFeed(slug, {
     onWrite: (ev: LiveEvent) => {
       setTick((t) => t + 1);
       const page = pageOf(ev);
       if (page) setFollow({ page, nonce: Date.now() });
     },
+    onChange: () => setTick((t) => t + 1),
   });
 
+  const live = working
+    ? {
+        stage: progress?.stage ?? working.stage,
+        episode: progress?.episode ?? working.episode,
+        block: progress?.block,
+        index: progress?.index,
+        total: progress?.total,
+        label: progress?.label,
+        page: progress?.page,
+        actor: working.actor,
+        since: working.since,
+        nonce: tick,
+      }
+    : null;
+
   useEffect(() => applyTheme(theme), [theme]);
-  useEffect(() => {
-    if (typeof step === "number" && step > 0) setLastStep(step);
-  }, [step]);
 
   // Esc closes the project switcher
   useEffect(() => {
@@ -123,6 +134,20 @@ export default function App() {
     };
   }, [slug, step, tick]);
 
+  // the header always needs to know whether projects exist, even on the home
+  // screen with no project open — otherwise the switcher disappears exactly
+  // when the user is looking for it.
+  useEffect(() => {
+    let alive = true;
+    api
+      .projects()
+      .then((all) => alive && setAllProjects(all))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [tick, slug]);
+
   const cycleTheme = () =>
     setTheme(THEMES[(THEMES.findIndex((t) => t.id === theme) + 1) % THEMES.length].id);
 
@@ -139,6 +164,22 @@ export default function App() {
     setSwitcherOpen(true);
     api.projects().then(setAllProjects).catch(() => setAllProjects([]));
   };
+  async function removeProject(s: string) {
+    const title = allProjects.find((p) => p.slug === s)?.title?.ko || s;
+    if (!window.confirm(`프로젝트 '${title}' (${s})와 그 안의 모든 파일을 영구 삭제할까요?\n원고·콘티·프롬프트가 모두 사라집니다.`)) return;
+    try {
+      await api.deleteProject(s);
+      setAllProjects((cur) => cur.filter((p) => p.slug !== s));
+      if (s === slug) {
+        setSlug(null);
+        setStep(null);
+        setSwitcherOpen(false);
+      }
+      setTick((t) => t + 1);
+    } catch (e) {
+      window.alert(String(e));
+    }
+  }
 
   return (
     <div className="shell">
@@ -159,27 +200,28 @@ export default function App() {
               and clicking it switches back. */}
           <div className="ws-switcher">
             <div className="ws-toggle" role="tablist" aria-label="작업 영역">
-              {project && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={step !== -2}
-                  aria-haspopup="menu"
-                  aria-expanded={switcherOpen}
-                  className="ws-tab"
-                  title={step === -2 ? "프로젝트로 돌아가기" : "다른 프로젝트 선택"}
-                  onClick={() => {
-                    // in the tool -> back to the project; already in the project ->
-                    // open a light switcher. The project is never unselected here.
-                    if (step === -2) setStep(lastStep);
-                    else if (switcherOpen) setSwitcherOpen(false);
-                    else openSwitcher();
-                  }}
-                >
-                  <span className="ws-tab-kind">프로젝트 ▾</span>
-                  <span className="ws-tab-name">{project.title?.ko || project.title?.en || project.slug}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={step !== -2 && !!slug}
+                aria-haspopup="menu"
+                aria-expanded={switcherOpen}
+                className="ws-tab"
+                title={project ? "다른 프로젝트 선택" : "프로젝트 선택"}
+                onClick={() => {
+                  if (switcherOpen) setSwitcherOpen(false);
+                  else openSwitcher();
+                }}
+              >
+                <span className="ws-tab-kind">프로젝트 ▾</span>
+                <span className="ws-tab-name">
+                  {project
+                    ? (project.title?.ko || project.title?.en || project.slug)
+                    : allProjects.length
+                      ? "프로젝트 선택"
+                      : "새 프로젝트"}
+                </span>
+              </button>
               <button
                 type="button"
                 role="tab"
@@ -200,17 +242,28 @@ export default function App() {
                   <div className="ws-menu-head">프로젝트 전환</div>
                   {allProjects.length === 0 && <div className="ws-menu-empty muted">프로젝트가 없습니다.</div>}
                   {allProjects.map((p) => (
-                    <button
-                      key={p.slug}
-                      type="button"
-                      role="menuitem"
-                      className="ws-menu-item"
-                      aria-current={p.slug === slug ? "true" : undefined}
-                      onClick={() => { setSwitcherOpen(false); openProject(p.slug); }}
-                    >
-                      <span className="ws-menu-title">{p.title?.ko || p.title?.en || p.slug}</span>
-                      <span className="ws-menu-meta">{p.mode} · {p.episodes.length}화</span>
-                    </button>
+                    <div key={p.slug} className="ws-menu-row" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="ws-menu-item"
+                        style={{ flex: 1 }}
+                        aria-current={p.slug === slug ? "true" : undefined}
+                        onClick={() => { setSwitcherOpen(false); openProject(p.slug); }}
+                      >
+                        <span className="ws-menu-title">{p.title?.ko || p.title?.en || p.slug}</span>
+                        <span className="ws-menu-meta">{p.mode} · {p.episodes.length}화</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--danger"
+                        style={{ minHeight: 30, padding: "0 8px", fontSize: "var(--text-sm)" }}
+                        title="이 프로젝트를 삭제"
+                        onClick={() => void removeProject(p.slug)}
+                      >
+                        삭제
+                      </button>
+                    </div>
                   ))}
                   <button
                     type="button"
@@ -218,6 +271,13 @@ export default function App() {
                     onClick={() => { setSwitcherOpen(false); setSlug(null); setStep(null); }}
                   >
                     전체 프로젝트 목록 →
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-menu-all"
+                    onClick={() => { setSwitcherOpen(false); newProject(); }}
+                  >
+                    ＋ 새 프로젝트
                   </button>
                 </div>
               </>
@@ -268,6 +328,8 @@ export default function App() {
             onLang={setLang}
             onChanged={() => setTick((t) => t + 1)}
             follow={follow}
+            live={live}
+            liveTick={tick}
           />
         )}
       </main>

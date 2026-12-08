@@ -1,9 +1,9 @@
 ---
 name: Manga 3 Bible
-description: Stage 3 of the manga pipeline. Builds the project's cast pool at projects/<slug>/bible/characters.json — each character with a name-slug id, anchor terms, one signature and one canonical appearance-only descriptor — and stamps bible/APPROVED. Extends the pool for a new episode. Use after project.json exists, or when the wizard hands over stage 3.
+description: Builds the project's cast pool at projects/<slug>/bible/characters.json — each character with a name-slug id, anchor terms, one signature, one canonical appearance-only descriptor and the parts that descriptor is made of — and stamps bible/APPROVED. Extends the pool for a new episode. Use after project.json exists.
 ---
 
-# Stage 3 — Bible
+# Cast bible
 
 **Requires** — `episodes/<ep>/source/APPROVED`, `project.json`.
 **Produces** — `projects/<slug>/bible/characters.json`,
@@ -11,7 +11,7 @@ description: Stage 3 of the manga pipeline. Builds the project's cast pool at pr
 **Gate** — `bible/APPROVED`.
 
 Character rules are in `../manga-craft/character-consistency.md` (R-A~R-E) and
-`../manga-craft/authoring-spec.md` §7. This stage owns the cast; it does not draw
+`../manga-craft/authoring-spec.md` §7. This skill owns the cast; it does not draw
 them.
 
 ## Steps
@@ -80,9 +80,18 @@ example instead of the story is wrong.
      descriptors are long (a lead runs several sentences). In particular never
      drop: **skin tone** (`fair creamy peach-flushed skin`), **eye size and
      colour** (`bright expressive light-amber eyes`), **hair texture and style**
-     (`silky dark-brown hair … airy translucent wisps of bangs`), and the
-     collar/sleeves of the clothing. A two-clause descriptor is what makes a face
-     drift — write four or five.
+     (`silky dark-brown hair … airy translucent wisps of bangs`), the
+     **jaw, chin and neck the head sits on** (`a softly tapered chin, a slender
+     graceful neck`) — the silhouette, not just the front-of-face features — and
+     the collar/sleeves of the clothing. A two-clause descriptor is what makes a
+     face drift — write four or five.
+   - **Guard the age against drift.** When the age group could be misread (a
+     teenager, or a slight adult), pin the build in the descriptor the way the
+     reference does: `with true adolescent grace — neither a big-headed
+     10-year-old child nor a mature 20-year-old woman`. The guard is part of the
+     descriptor, not an aside, and it is the one place a `neither … nor` clause
+     is allowed (`authoring-spec.md` §11.4 excepts it: it bounds a proportion,
+     it does not name a missing feature).
    - **A side is the character's OWN left/right**, never the viewer's:
      `a small mole under her left eye` means *her* left, which falls on the
      viewer's right when she faces the camera. State a side-specific mark once,
@@ -131,4 +140,4 @@ example instead of the story is wrong.
 
 ## Hand over
 
-Say the cast is locked, and that **stage 4 (`manga-4-refsheets`)** is next.
+Say the cast is locked.

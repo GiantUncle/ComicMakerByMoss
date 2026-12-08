@@ -1,0 +1,865 @@
+{
+  "HALF_SPLASH": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger"
+  },
+  "T_JI2": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-12-straight"
+  },
+  "catalog_2_special_03": {
+    "usage": [
+      "Opening",
+      "Afterbeat",
+      "Quiet reaction",
+      "Tension"
+    ],
+    "frequency": "Special use",
+    "restrictionGroup": "diagonal-2",
+    "baseTemplateId": "P2-large-bottom"
+  },
+  "catalog_2_special_04": {
+    "usage": [
+      "Opening",
+      "Afterbeat",
+      "Quiet reaction",
+      "Tension"
+    ],
+    "frequency": "Special use",
+    "restrictionGroup": "diagonal-2",
+    "baseTemplateId": "P2-half"
+  },
+  "catalog_2_special_05": {
+    "usage": [
+      "Opening",
+      "Afterbeat",
+      "Quiet reaction"
+    ],
+    "frequency": "Special use",
+    "restrictionGroup": null,
+    "baseTemplateId": "P2-bottom-square"
+  },
+  "catalog_2_special_06": {
+    "usage": [
+      "Opening",
+      "Afterbeat",
+      "Quiet reaction"
+    ],
+    "frequency": "Special use",
+    "restrictionGroup": null,
+    "baseTemplateId": "P2-half"
+  },
+  "catalog_3_special_03": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-3",
+    "baseTemplateId": "P3-21-straight"
+  },
+  "catalog_3_special_04": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-3",
+    "baseTemplateId": "P3-12-straight"
+  },
+  "catalog_3_special_05": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P3-horizontal-straight"
+  },
+  "catalog_3_straight_06": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-21-straight"
+  },
+  "catalog_4_diagonal_04": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-4",
+    "baseTemplateId": "P4-22-stagger-reverse"
+  },
+  "catalog_4_diagonal_06": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P4-22-stagger"
+  },
+  "catalog_4_special_03": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-4",
+    "baseTemplateId": "P4-211"
+  },
+  "catalog_4_special_04": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-4",
+    "baseTemplateId": "P4-211"
+  },
+  "catalog_4_special_05": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Frequency limited",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P4-22-stagger"
+  },
+  "catalog_4_straight_07": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-211"
+  },
+  "catalog_5_diagonal_02": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P5-212-lr-short-diag-l"
+  },
+  "catalog_5_diagonal_04": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-5",
+    "baseTemplateId": "P5-212-equal-short-straight"
+  },
+  "catalog_5_special_02": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-5",
+    "baseTemplateId": "P5-122-lr-normal-straight"
+  },
+  "catalog_5_special_03": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-5",
+    "baseTemplateId": "P5-122-rl-short-straight"
+  },
+  "catalog_5_special_04": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-5",
+    "baseTemplateId": "P5-122-equal-normal-straight"
+  },
+  "catalog_5_special_05": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Frequency limited",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P5-221-equal-short-diag-r"
+  },
+  "catalog_6_diagonal_01": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "catalog_6_diagonal_04": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-6",
+    "baseTemplateId": "P6-222-shift-3"
+  },
+  "catalog_6_special_02": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-6",
+    "baseTemplateId": "P6-222-shift-3"
+  },
+  "catalog_6_special_03": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-6",
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "catalog_6_special_04": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements",
+      "Tension"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "diagonal-6",
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "catalog_6_special_05": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Frequency limited",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "catalog_6_straight_06": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "catalog_6_straight_07": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_2_11": {
+    "usage": [
+      "Opening",
+      "Afterbeat",
+      "Quiet reaction"
+    ],
+    "frequency": "Special use",
+    "restrictionGroup": null,
+    "baseTemplateId": "P2-half"
+  },
+  "normal_2_14": {
+    "usage": [
+      "Opening",
+      "Afterbeat",
+      "Quiet reaction"
+    ],
+    "frequency": "Special use",
+    "restrictionGroup": null,
+    "baseTemplateId": "P2-half"
+  },
+  "normal_2_20": {
+    "usage": [
+      "Opening",
+      "Afterbeat",
+      "Quiet reaction"
+    ],
+    "frequency": "Special use",
+    "restrictionGroup": null,
+    "baseTemplateId": "P2-large-top"
+  },
+  "normal_3_12": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-21-straight"
+  },
+  "normal_3_13": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P3-horizontal-down-right"
+  },
+  "normal_3_14": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-12-straight"
+  },
+  "normal_3_15": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-21-lean-right"
+  },
+  "normal_3_16": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-21-straight"
+  },
+  "normal_3_17": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P3-horizontal-down-right"
+  },
+  "normal_3_18": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-12-lean-right"
+  },
+  "normal_3_19": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-21-lean-right"
+  },
+  "normal_3_20": {
+    "usage": [
+      "Opening",
+      "Key beat",
+      "Sudden turn"
+    ],
+    "frequency": "Use sparingly",
+    "restrictionGroup": null,
+    "baseTemplateId": "P3-21-straight"
+  },
+  "normal_4_03": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-211"
+  },
+  "normal_4_05": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-211"
+  },
+  "normal_4_07": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger"
+  },
+  "normal_4_09": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger-reverse"
+  },
+  "normal_4_10": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger-reverse"
+  },
+  "normal_4_11": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-211"
+  },
+  "normal_4_13": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger-reverse"
+  },
+  "normal_4_14": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger"
+  },
+  "normal_4_15": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Frequency limited",
+    "restrictionGroup": "horizontal-three",
+    "baseTemplateId": "P4-211"
+  },
+  "normal_4_16": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger"
+  },
+  "normal_4_17": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger-reverse"
+  },
+  "normal_4_18": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-211"
+  },
+  "normal_4_19": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-211"
+  },
+  "normal_4_20": {
+    "usage": [
+      "Dialogue",
+      "Everyday scene",
+      "Action and reaction"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P4-22-stagger"
+  },
+  "normal_5_06": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-221-equal-short-straight"
+  },
+  "normal_5_08": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-221-rl-normal-diag-r"
+  },
+  "normal_5_09": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "FX-breakout-left"
+  },
+  "normal_5_10": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-212-lr-short-diag-l"
+  },
+  "normal_5_12": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-122-lr-normal-straight"
+  },
+  "normal_5_13": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-212-lr-normal-diag-r"
+  },
+  "normal_5_15": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-122-rl-normal-straight"
+  },
+  "normal_5_16": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-122-lr-normal-diag-r"
+  },
+  "normal_5_18": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-122-rl-normal-diag-r"
+  },
+  "normal_5_19": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-221-rl-short-diag-r"
+  },
+  "normal_5_20": {
+    "usage": [
+      "Dialogue",
+      "Key beat",
+      "Tension"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P5-212-rl-short-diag-r"
+  },
+  "normal_6_02": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "normal_6_03": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "normal_6_04": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_6_05": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-3"
+  },
+  "normal_6_06": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-3"
+  },
+  "normal_6_07": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_6_08": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_6_09": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_6_10": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_6_11": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_6_12": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-3"
+  },
+  "normal_6_13": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "normal_6_15": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-3"
+  },
+  "normal_6_16": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-3"
+  },
+  "normal_6_17": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "normal_6_18": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-2"
+  },
+  "normal_6_19": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  },
+  "normal_6_20": {
+    "usage": [
+      "Everyday scene",
+      "Time passage",
+      "Small movements"
+    ],
+    "frequency": "Standard",
+    "restrictionGroup": null,
+    "baseTemplateId": "P6-222-shift-1"
+  }
+}

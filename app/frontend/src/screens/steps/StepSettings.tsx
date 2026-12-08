@@ -28,6 +28,7 @@ const FOCUS = [
 interface Draft {
   title: { ko: string; en: string; ja: string };
   reading_direction: string;
+  writing_direction: string;
   tier: string;
   art_style: string;
   min: number;
@@ -44,6 +45,7 @@ function draftOf(p: ProjectSummary): Draft {
   return {
     title: { ko: p.title?.ko ?? "", en: p.title?.en ?? "", ja: p.title?.ja ?? "" },
     reading_direction: p.reading_direction ?? "rtl",
+    writing_direction: p.writing_direction ?? "horizontal",
     tier: p.canvas?.tier ?? "M",
     art_style: p.art_style ?? "fkey_painterly",
     min: p.panels?.min ?? 3,
@@ -73,7 +75,7 @@ export default function StepSettings({
   const [draft, setDraft] = useState<Draft>(() => draftOf(project));
   const [local, setLocal] = useState<string | null>(null);
 
-  const key = `${project.title?.ko}|${project.title?.en}|${project.title?.ja}|${project.reading_direction}|${project.canvas?.tier}|${project.art_style}|${project.panels?.min}|${project.panels?.max}|${project.cut_mode}|${project.detail_panels}|${project.story_focus}|${(project as any).episode_pages}`;
+  const key = `${project.title?.ko}|${project.title?.en}|${project.title?.ja}|${project.reading_direction}|${project.writing_direction}|${project.canvas?.tier}|${project.art_style}|${project.panels?.min}|${project.panels?.max}|${project.cut_mode}|${project.detail_panels}|${project.story_focus}|${(project as any).episode_pages}`;
   useEffect(() => {
     setDraft(draftOf(project));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -94,6 +96,7 @@ export default function StepSettings({
         title: draft.title,
         canvas: { tier: draft.tier, ratio: "a4_portrait" },
         reading_direction: draft.reading_direction,
+        writing_direction: draft.writing_direction,
         art_style: draft.art_style,
         panels: isComic ? { min: 1, max: 1 } : { min: lo, max: hi },
         detail_panels: isComic ? false : detail_panels,
@@ -104,6 +107,7 @@ export default function StepSettings({
         answers: {
           canvas_tier: draft.tier,
           reading_direction: draft.reading_direction,
+          writing_direction: draft.writing_direction,
           art_style: draft.art_style,
           panels: { min: lo, max: hi },
           cut_mode: draft.cut_mode,
@@ -185,6 +189,24 @@ export default function StepSettings({
               <span className="dir-pick__arrow" aria-hidden>→ → →</span>
               <span className="dir-pick__label">왼쪽 → 오른쪽</span>
               <span className="dir-pick__sub">웹툰/일반</span>
+            </button>
+          </div>
+        </div>
+        )}
+
+        {!isComic && (
+        <div className="field" style={{ margin: 0 }}>
+          <label>쓰기 방향</label>
+          <div className="row" style={{ gap: "var(--s-2)", flexWrap: "wrap" }}>
+            <button type="button" className="dir-pick" aria-pressed={draft.writing_direction === "horizontal"} onClick={() => set({ writing_direction: "horizontal" })}>
+              <span className="dir-pick__arrow" aria-hidden>→</span>
+              <span className="dir-pick__label">가로쓰기</span>
+              <span className="dir-pick__sub">한국어/영어 기본</span>
+            </button>
+            <button type="button" className="dir-pick" aria-pressed={draft.writing_direction === "vertical"} onClick={() => set({ writing_direction: "vertical" })}>
+              <span className="dir-pick__arrow" aria-hidden>↓</span>
+              <span className="dir-pick__label">세로쓰기</span>
+              <span className="dir-pick__sub">일본어 기본</span>
             </button>
           </div>
         </div>

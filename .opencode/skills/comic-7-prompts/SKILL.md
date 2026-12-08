@@ -1,9 +1,9 @@
 ---
 name: Comic 7 Prompts
-description: Stage 7 of the comic pipeline, run once per episode block. Compiles each page's still frame into a Type C prompt at episodes/<ep>/prompts/page-NNN.prompt.txt plus negatives, with grammar validation. Deterministic — it writes no prose. Use after the block's scenes exist.
+description: Run once per episode block. Compiles each page's still frame into a Type C prompt at episodes/<ep>/prompts/page-NNN.prompt.txt plus negatives, with grammar validation. Deterministic — it writes no prose. Use after the block's scenes exist.
 ---
 
-# Stage 7 — Prompts (Type C)
+# Prompts (Type C)
 
 **Requires** — `episodes/<ep>/pages/page-NNN.scene.json`, `project.json`.
 **Produces** — `projects/<slug>/episodes/<ep>/prompts/page-NNN.prompt.txt`,

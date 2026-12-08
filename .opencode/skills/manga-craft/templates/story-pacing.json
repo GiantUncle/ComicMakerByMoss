@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "unit": "characters including spaces (the prose file's text length)",
+  "density": {
+    "dialogue_heavy": {
+      "label": "dialogue 40% or more of non-space characters",
+      "chars_per_page": 360,
+      "range": [320, 400]
+    },
+    "balanced": {
+      "label": "dialogue 20-40% of non-space characters",
+      "chars_per_page": 430,
+      "range": [390, 480]
+    },
+    "action_description": {
+      "label": "dialogue under 20% of non-space characters",
+      "chars_per_page": 540,
+      "range": [480, 620]
+    }
+  },
+  "beats": {
+    "min_per_page": 1,
+    "max_per_page": 2,
+    "note": "A beat is one user-visible change: a demand, a refusal, a reveal, a reversal, a reaction that changes the emotional state, a location/time cut that carries new information. A paragraph is not a beat."
+  },
+  "rounding": 4,
+  "clamp": [4, 32],
+  "formula": [
+    "target  = ceil4(chars / density.chars_per_page)",
+    "floor   = ceil4(beat_count / beats.max_per_page)",
+    "ceiling = min(32, ceil4(beat_count / beats.min_per_page))",
+    "recommended = min(max(target, floor), ceiling)",
+    "episode_pages must be inside [floor, ceiling]; 12-24 for a 5,500-6,500 character dialogue-balanced episode"
+  ],
+  "notes": [
+    "12 pages is the compressed floor: two beats per page, dialogue cut to the spine.",
+    "16 pages is the standard for a ~6,000 character dialogue-balanced episode.",
+    "20-24 pages is the faithful ceiling: one beat per page, most dialogue and reaction kept.",
+    "A new location or a time shift costs part of a page, never a whole page by itself.",
+    "The last page must end on the episode's strongest hook."
+  ]
+}

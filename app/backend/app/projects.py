@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -104,6 +105,7 @@ class NewProject(BaseModel):
     mode: str = "manga"
     languages: Languages = Languages()
     reading_direction: str = "rtl"
+    writing_direction: str = "horizontal"   # horizontal | vertical (per text may override)
     canvas: Canvas = Canvas()
     art_style: str = "fkey_painterly"
     art_style_prompt: str = DEFAULT_STYLE_PROMPT   # the project-wide drawing style
@@ -118,6 +120,7 @@ class ProjectPatch(BaseModel):
     title: Title | None = None
     canvas: Canvas | None = None
     reading_direction: str | None = None
+    writing_direction: str | None = None
     languages: Languages | None = None
     art_style: str | None = None
     art_style_prompt: str | None = None
@@ -125,6 +128,9 @@ class ProjectPatch(BaseModel):
     detail_panels: bool | None = None
     story_focus: str | None = None
     episode_pages: int | None = None
+    # per-project layout numbers and prompt behaviour, over engine defaults
+    layout: dict | None = None
+    prompt: dict | None = None
 
 
 class WizardPatch(BaseModel):
@@ -175,6 +181,22 @@ def list_projects() -> list[dict]:
     return out
 
 
+@router.delete("/projects/{slug}", operation_id="projects_delete")
+def delete_project(slug: str) -> dict:
+    """Delete a project and everything under it.
+
+    The slug is validated and the target must be a real project folder, so a
+    typo cannot wipe the projects root or a sibling directory.
+    """
+    root = _require_slug(slug)
+    if root.resolve().parent != PROJECTS.resolve():
+        raise HTTPException(400, "refusing to delete outside the projects root")
+    if not (root / "project.json").is_file():
+        raise HTTPException(404, f"no project {slug!r}")
+    shutil.rmtree(root)
+    return {"ok": True, "deleted": slug}
+
+
 @router.post("/projects", operation_id="projects_create")
 def create_project(body: NewProject) -> dict:
     if body.mode not in MODES:
@@ -192,14 +214,14 @@ def create_project(body: NewProject) -> dict:
     root.mkdir(parents=True, exist_ok=True)
 
     panels = body.panels.model_dump()
+    detail = body.detail_panels
     if body.mode == "comic":
         # a comic page is one still frame — no cut range at all
         panels = {"min": 1, "max": 1}
-    elif not body.detail_panels:
-        # a page of five or more panels means small, detailed cuts the model
-        # handles poorly, so the default keeps every page at four or fewer
-        panels["max"] = min(panels["max"], 4)
-        panels["min"] = min(panels["min"], panels["max"])
+        detail = False
+    elif panels["max"] >= 5:
+        # five panels is the manga base; it is not an opt-in "detail" mode
+        detail = True
 
     raw_pages = getattr(body, "episode_pages", 12)
     if body.mode == "comic" and raw_pages in (None, 12):
@@ -210,11 +232,12 @@ def create_project(body: NewProject) -> dict:
         "mode": body.mode,
         "canvas": body.canvas.model_dump(),
         "reading_direction": body.reading_direction,
+        "writing_direction": body.writing_direction,
         "languages": body.languages.model_dump(),
         "art_style": body.art_style,
         "art_style_prompt": body.art_style_prompt,
         "panels": panels,
-        "detail_panels": body.detail_panels,
+        "detail_panels": detail,
         "story_focus": body.story_focus,
         "episode_pages": episode_pages,
         "page_unit": 4,
@@ -258,11 +281,11 @@ def patch_project(slug: str, patch: ProjectPatch) -> dict:
         if key == "episode_pages":
             value = _norm_episode_pages(value)
         data[key] = value
-    if not data.get("detail_panels", False):
-        panels = data.get("panels", {})
-        panels["max"] = min(panels.get("max", 4), 4)
-        panels["min"] = min(panels.get("min", 3), panels["max"])
-        data["panels"] = panels
+    # five panels is the manga base, not an opt-in; keep the flag in step with
+    # the range instead of shrinking the range behind the user's back.
+    panels = data.get("panels", {})
+    if int(panels.get("max", 4)) >= 5 and data.get("mode") != "comic":
+        data["detail_panels"] = True
     _write(root / "project.json", data)
     return data
 

@@ -1,9 +1,9 @@
 ---
 name: Comic 6 Scene
-description: Stage 6 of the comic pipeline, run once per episode block. Draws each page as ONE still frame plus its lettering in pages/page-NNN.scene.json — the frame drawing, where the figures sit, the light, the expression, and the dialogue in Korean, English and Japanese with boxes. Use after the comic plan is approved.
+description: Run once per episode block. Draws each page as ONE still frame plus its lettering in pages/page-NNN.scene.json — the frame drawing, where the figures sit, the light, the expression, and the dialogue in Korean, English and Japanese with boxes. Use after the comic plan is approved.
 ---
 
-# Stage 6 — Scene (draw the still frame)
+# Scene (draw the still frame)
 
 You are the artist. Read the plan's moment for each page and **draw that page as
 one still frame, in words**, then write its lettering. There are no panels.
@@ -54,7 +54,7 @@ into panels.
 
 ## 1.5. Draw from the plan — it is the spec
 
-The plan (stage 5) is a storyboard spec, not a list. Each frame is built from it:
+The plan is a storyboard spec, not a list. Each frame is built from it:
 
 - **`camera`** — draw the shot the plan names, and hold it. The camera does not
   move between frames except where the plan changes it.
@@ -171,5 +171,4 @@ inside the canvas? One frame only?
 
 ## Hand over
 
-Say the frames are drawn. **Stage 7 (`comic-7-prompts`)** compiles them into
-`page-NNN.prompt.txt` + `negative.txt`.
+Say the frames are drawn.

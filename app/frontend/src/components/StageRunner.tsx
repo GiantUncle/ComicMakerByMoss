@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+﻿import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, type StageStatus } from "../api";
 import StageReview from "./StageReview";
 import { IssueList, Note } from "./ui";
@@ -10,7 +10,7 @@ import { getRun, runKey, setRun, subscribeRun } from "../lib/runState";
  *
  * The step screen for any of the model stages: a sticky top bar with the
  * current state and the one primary action, then the current artifact below
- * it. Block stages (conti, pages) work four pages at a time, so they carry a
+ * it. Block stages (conti, layout) work four pages at a time, so they carry a
  * block stepper in the top bar.
  */
 
@@ -19,9 +19,9 @@ export const STAGE_LABEL: Record<string, string> = {
   "manga-2-project": "프로젝트 설정",
   "manga-3-bible": "캐스트",
   "manga-4-refsheets": "레퍼런스 시트",
-  "manga-5-plan": "페이지 계획",
-  "manga-6-conti": "콘티 — 장면 · 대사 · 내레이션 · 효과음 (KO/EN/JA)",
-  "manga-7-sheets": "컷 시트",
+  "manga-5-conti": "콘티 — 페이지 분할 · 컷 · 모양 · 대사 (KO/EN/JA)",
+  "manga-6-page-plan": "페이지 계획 — 콘티에서 파생",
+  "manga-7-layout": "레이아웃 — 콘티의 모양에 맞춰 칸막이",
   "manga-8-artwork": "원고 — 만화가가 페이지를 그린다",
   "manga-9-prompts": "프롬프트",
   "comic-1-brief": "브리프",
@@ -38,6 +38,7 @@ export default function StageRunner({  slug,
   onBlock,
   episodePages,
   onRan,
+  refreshToken,
   onPickCut,
 }: {
   slug: string;
@@ -48,6 +49,7 @@ export default function StageRunner({  slug,
   onBlock: (b: number) => void;
   episodePages?: number;
   onRan?: () => void;
+  refreshToken?: number;
   onPickCut?: (page: number) => void;
 }) {
   const [status, setStatus] = useState<StageStatus | null>(null);
@@ -59,13 +61,18 @@ export default function StageRunner({  slug,
   const [promptData, setPromptData] = useState<{ system: string; user: string } | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
   const [reviewTick, setReviewTick] = useState(0);
+  // the model's answer, pasted by the person: there is no external LLM API, so a
+  // model stage runs either from an agent (MCP) or from a reply typed here
+  const [replyText, setReplyText] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
   type BatchItem = { block: number; pages: string; ok: boolean; note?: string; error?: string };
   const [batch, setBatch] = useState<{ running: boolean; mode: "run" | "retake"; current: number; total: number; items: BatchItem[] } | null>(null);
 
-  const perBlock = stage === "manga-6-conti" || stage === "manga-7-sheets" || stage === "manga-8-artwork" || stage === "manga-9-prompts" || stage === "comic-6-scene" || stage === "comic-7-prompts";
-  const pageScoped = stage === "manga-5-plan" || stage === "comic-5-plan" || perBlock;
-  const isPlan = stage === "manga-5-plan" || stage === "comic-5-plan";
-  const isModelStage = stage === "manga-1-source" || stage === "manga-3-bible" || stage === "manga-5-plan" || stage === "manga-6-conti" || stage === "manga-8-artwork" || stage === "comic-1-brief" || stage === "comic-5-plan" || stage === "comic-6-scene";
+  const perBlock = stage === "manga-5-conti" || stage === "manga-7-layout" || stage === "manga-8-artwork" || stage === "manga-9-prompts" || stage === "comic-6-scene" || stage === "comic-7-prompts";
+  const pageScoped = stage === "manga-5-conti" || stage === "comic-5-plan" || perBlock;
+  // the episode page count belongs to the conti: it splits the story into pages
+  const isPlan = stage === "manga-5-conti" || stage === "comic-5-plan";
+  const isModelStage = stage === "manga-1-source" || stage === "manga-3-bible" || stage === "manga-5-conti" || stage === "manga-8-artwork" || stage === "comic-1-brief" || stage === "comic-5-plan" || stage === "comic-6-scene";
   const rkey = runKey(slug, ep, stage, perBlock ? block : 1);
   const runState = useSyncExternalStore(subscribeRun, () => getRun(rkey), () => getRun(rkey));
   const { busy: runBusy, result, error } = runState;
@@ -92,6 +99,15 @@ export default function StageRunner({  slug,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, ep, stage, block]);
 
+  // a live write from an agent is a refresh of this stage's current artifact
+  useEffect(() => {
+    if (refreshToken) {
+      reload();
+      setReviewTick((t) => t + 1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshToken]);
+
   async function fetchPrompt() {
     setPromptBusy(true);
     setPromptError(null);
@@ -105,10 +121,11 @@ export default function StageRunner({  slug,
         block: perBlock ? block : 1,
         dry: true,
         ...(isPlan ? { episode_pages: planPages } : {}),
+        ...(stage === "manga-8-artwork" && selectedPages.length === 1 ? { pages: selectedPages } : {}),
       });
       setPromptData({
         system: String((r as unknown as { system?: string }).system ?? ""),
-        user: String((r as unknown as { user?: string }).user ?? ""),
+        user: String((r as unknown as { user?: string })?.user ?? ""),
       });
     } catch (e) {
       setPromptError(String(e));
@@ -121,8 +138,23 @@ export default function StageRunner({  slug,
     return `${(b - 1) * 4 + 1}–${b * 4}p`;
   }
 
+  // conti-first chain: the page plan is derived inside the conti run itself,
+  // so only the layout has to follow the last block.
+  async function afterConti(b: number) {
+    if (b < blocks) return;
+    for (let k = 1; k <= Math.max(1, blocks); k++) {
+      await api.runStage({ slug, stage: "manga-7-layout", episode: ep, block: k, dry: false });
+    }
+  }
+
   async function run(dryRun: boolean) {
     if (dryRun) {
+      await fetchPrompt();
+      return;
+    }
+    // a model stage has no model to call: the reply comes from an agent over
+    // MCP, or from a person pasting one in the prompt dialog
+    if (isModelStage) {
       await fetchPrompt();
       return;
     }
@@ -140,11 +172,9 @@ export default function StageRunner({  slug,
         dry: false,
         ...(isPlan ? { episode_pages: planPages } : {}),
       });
-      if (stage === "manga-6-conti") {
+      if (stage === "manga-5-conti") {
         const b = perBlock ? block : 1;
-        await api.runStage({ slug, stage: "manga-7-sheets", episode: ep, block: b, dry: false });
-        await api.runStage({ slug, stage: "manga-8-artwork", episode: ep, block: b, dry: false });
-        await api.runStage({ slug, stage: "manga-9-prompts", episode: ep, block: b, dry: false });
+        await afterConti(b);
       } else if (stage === "comic-6-scene") {
         const b = perBlock ? block : 1;
         await api.runStage({ slug, stage: "comic-7-prompts", episode: ep, block: b, dry: false });
@@ -155,6 +185,38 @@ export default function StageRunner({  slug,
       onRan?.();
     } catch (e) {
       setRun(rkey, { busy: false, error: String(e) });
+    }
+  }
+
+  async function submitReply() {
+    if (stage === "manga-8-artwork" && selectedPages.length !== 1) {
+      setPromptError("8단계(원고)는 페이지 카드에서 페이지를 하나만 선택하세요.");
+      return;
+    }
+    setReplyBusy(true);
+    setPromptError(null);
+    try {
+      const r = await api.runStage({
+        slug,
+        stage,
+        episode: ep,
+        block: perBlock ? block : 1,
+        dry: false,
+        ...(isPlan ? { episode_pages: planPages } : {}),
+        ...(stage === "manga-8-artwork" ? { pages: selectedPages } : {}),
+        ...(feedback.trim() ? { feedback: feedback.trim() } : {}),
+        ...(replyText.trim() ? { reply: replyText } : {}),
+      });
+      setRun(rkey, { busy: false, result: r, dry: null });
+      setReplyText("");
+      setPromptOpen(false);
+      reload();
+      setReviewTick((t) => t + 1);
+      onRan?.();
+    } catch (e) {
+      setPromptError(String(e));
+    } finally {
+      setReplyBusy(false);
     }
   }
 
@@ -178,16 +240,14 @@ export default function StageRunner({  slug,
           } else {
             await api.runStage({ slug, stage, episode: ep, block: b, dry: false });
           }
-          // sheets + prompts are deterministic off the conti — build them
-          // in the same step, do not make the user run them separately.
-          if (stage === "manga-6-conti") {
-            await api.runStage({ slug, stage: "manga-7-sheets", episode: ep, block: b, dry: false });
-            await api.runStage({ slug, stage: "manga-8-artwork", episode: ep, block: b, dry: false });
-            await api.runStage({ slug, stage: "manga-9-prompts", episode: ep, block: b, dry: false });
+          // the derived plan, layout, artwork and prompts follow the conti
+          // in the same step; do not make the user run them separately.
+          if (stage === "manga-5-conti") {
+            await afterConti(b);
           } else if (stage === "comic-6-scene") {
             await api.runStage({ slug, stage: "comic-7-prompts", episode: ep, block: b, dry: false });
           }
-          items.push({ block: b, pages: blockRange(b), ok: true, note: stage === "manga-6-conti" ? "완료 (콘티+시트+원고+프롬프트)" : stage === "comic-6-scene" ? "완료 (장면+프롬프트)" : "완료" });
+          items.push({ block: b, pages: blockRange(b), ok: true, note: stage === "manga-5-conti" ? "완료 (콘티+계획+레이아웃+원고+프롬프트)" : stage === "comic-6-scene" ? "완료 (장면+프롬프트)" : "완료" });
         } catch (e) {
           items.push({ block: b, pages: blockRange(b), ok: false, error: String(e) });
           setBatch({ running: false, mode, current: b, total, items: [...items] });
@@ -201,9 +261,9 @@ export default function StageRunner({  slug,
         setReviewTick((t) => t + 1);
       }
       setBatch({ running: false, mode, current: total, total, items: [...items] });
-      setRun(runKey(slug, ep, stage, total), { result: { stage, note: stage === "manga-6-conti"
-        ? `전체 블록 완료 (${total}개) — 콘티·컷 시트·원고·프롬프트까지 자동 생성`
-        : `전체 블록 완료 (${total}개, ${total * 4}p 범위 기준)` } as any });
+      setRun(runKey(slug, ep, stage, total), { result: { stage, note: stage === "manga-5-conti"
+        ? `전체 ${total * 4}p 완료 — 콘티·페이지 계획·레이아웃까지 자동 생성`
+        : `전체 ${total * 4}p 처리 완료` } as any });
       setFeedback("");
       setSelectedPages([]);
       reload();
@@ -215,6 +275,10 @@ export default function StageRunner({  slug,
   }
 
   async function rerunWhole() {
+    if (isModelStage) {
+      await fetchPrompt();
+      return;
+    }
     if (perBlock && blocks > 1) {
       await runAllBlocks("retake");
       return;
@@ -229,11 +293,9 @@ export default function StageRunner({  slug,
         feedback: feedback.trim() || "전체 다시 실행",
         ...(isPlan ? { episode_pages: planPages } : {}),
       });
-      if (stage === "manga-6-conti") {
+      if (stage === "manga-5-conti") {
         const b = perBlock ? block : 1;
-        await api.runStage({ slug, stage: "manga-7-sheets", episode: ep, block: b, dry: false });
-        await api.runStage({ slug, stage: "manga-8-artwork", episode: ep, block: b, dry: false });
-        await api.runStage({ slug, stage: "manga-9-prompts", episode: ep, block: b, dry: false });
+        await afterConti(b);
       }
       setRun(rkey, { busy: false, result: { stage, note: r.note ?? "이 단계를 다시 실행했습니다" } });
       setFeedback("");
@@ -247,6 +309,10 @@ export default function StageRunner({  slug,
   }
 
   async function rerunSelected() {
+    if (isModelStage) {
+      await fetchPrompt();
+      return;
+    }
     if (selectedPages.length === 0) return;
     // group by block for per-block stages
     if (perBlock) {
@@ -267,12 +333,9 @@ export default function StageRunner({  slug,
         onBlock(b);
         try {
           await api.retakeStage({ slug, stage, episode: ep, block: b, feedback: fb, pages: byBlock.get(b) });
-          // a redrawn conti drags its sheet, artwork and prompt with it
-          if (stage === "manga-6-conti") {
-            const sel = byBlock.get(b);
-            await api.runStage({ slug, stage: "manga-7-sheets", episode: ep, block: b, dry: false, pages: sel });
-            await api.runStage({ slug, stage: "manga-8-artwork", episode: ep, block: b, dry: false, pages: sel });
-            await api.runStage({ slug, stage: "manga-9-prompts", episode: ep, block: b, dry: false, pages: sel });
+          // a redrawn conti drags its plan and layout with it
+          if (stage === "manga-5-conti") {
+            await afterConti(b);
           } else if (stage === "comic-6-scene") {
             const sel = byBlock.get(b);
             await api.runStage({ slug, stage: "comic-7-prompts", episode: ep, block: b, dry: false, pages: sel });
@@ -349,18 +412,6 @@ export default function StageRunner({  slug,
         </div>
 
         <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
-            {perBlock && (() => {
-              const pStart = (block - 1) * 4 + 1;
-              const pEnd = block * 4;
-              return (
-                <div className="stepper" role="group" aria-label="블록">
-                  <button className="btn" style={{ minHeight: 32 }} onClick={() => onBlock(Math.max(1, block - 1))} disabled={block <= 1 || busy} aria-label="이전 블록">◀</button>
-                  <span className="stepper-value">{block}<span className="muted" style={{ fontWeight: 400 }}>/{blocks}</span></span>
-                  <button className="btn" style={{ minHeight: 32 }} onClick={() => onBlock(Math.min(blocks, block + 1))} disabled={block >= blocks || busy} aria-label="다음 블록">▶</button>
-                  <span className="muted" style={{ fontSize: "var(--text-sm)" }}>{pStart}–{pEnd}p (보기)</span>
-                </div>
-              );
-            })()}
             <button
               className="btn"
               onClick={() => void fetchPrompt()}
@@ -376,16 +427,16 @@ export default function StageRunner({  slug,
             )}
             {status && (stageState(status.state) === "done" || stageState(status.state) === "stale") ? (
               <button className="btn btn--primary" onClick={rerunWhole} disabled={busy} title={perBlock && blocks > 1 ? "모든 블록을 1번부터 순서대로 다시 실행합니다" : undefined}>
-                {batch?.running ? `실행 중… ${batch.current}/${batch.total} (${blockRange(batch.current)})` : busy ? "실행 중…" : perBlock && blocks > 1 ? `전체 블록 다시 실행 (1–${blocks})` : "이 단계 다시 실행"}
+                {batch?.running ? `실행 중… ${batch.current}/${batch.total} (${blockRange(batch.current)})` : busy ? "실행 중…" : isModelStage ? "AI 프롬프트 · 다시 실행" : perBlock && blocks > 1 ? `전체 페이지 다시 실행` : "이 단계 다시 실행"}
               </button>
             ) : (
               <button
                 className="btn btn--primary"
                 onClick={() => run(false)}
                 disabled={busy || (status ? stageState(status.state) !== "ready" && stageState(status.state) !== "stale" : true)}
-                title={perBlock && blocks > 1 ? "모든 블록을 1번부터 순서대로 실행합니다" : undefined}
+                title={isModelStage ? "프롬프트를 열어 답변을 붙여넣고 실행합니다 (에이전트는 MCP로 직접 실행)" : perBlock && blocks > 1 ? "모든 블록을 1번부터 순서대로 실행합니다" : undefined}
               >
-                {batch?.running ? `실행 중… ${batch.current}/${batch.total} (${blockRange(batch.current)})` : busy ? "실행 중…" : perBlock && blocks > 1 ? `전체 블록 실행 (1–${blocks})` : "이 단계 실행"}
+                {batch?.running ? `실행 중… ${batch.current}/${batch.total} (${blockRange(batch.current)})` : busy ? "실행 중…" : isModelStage ? (perBlock ? "AI 프롬프트 · 실행" : "AI 프롬프트 · 실행") : perBlock && blocks > 1 ? `전체 페이지 실행` : "이 단계 실행"}
               </button>
             )}
           </div>
@@ -428,7 +479,7 @@ export default function StageRunner({  slug,
       {batch && batch.items.length > 0 && (
         <div className="card stack-tight">
           <strong style={{ fontSize: "var(--text-sm)" }}>
-            {batch.running ? `진행 중: 블록 ${batch.current}/${batch.total} (${blockRange(batch.current)})` : `처리 결과 (${batch.items.length}/${batch.total} 블록)`}
+            {batch.running ? `진행 중: ${batch.current}/${batch.total} (${blockRange(batch.current)})` : `처리 결과 (${batch.items.length}/${batch.total})`}
           </strong>
           <div className="rows">
             {Array.from({ length: batch.total }, (_, i) => i + 1).map((b) => {
@@ -474,7 +525,7 @@ export default function StageRunner({  slug,
         ep={ep}
         stage={stage}
         block={block}
-        refreshToken={reviewTick}
+        refreshToken={reviewTick + (refreshToken ?? 0)}
         onRan={onRan}
         onPickCut={onPickCut}
         selectedPages={selectedPages}
@@ -514,7 +565,6 @@ export default function StageRunner({  slug,
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: "var(--s-2)" }}>
               <strong style={{ fontSize: "var(--text-lg)" }}>
                 {isModelStage ? "AI 프롬프트" : "단계 정보"} — {STAGE_LABEL[stage] ?? stage}
-                {perBlock ? ` · 블록 ${block}` : ""}
               </strong>
               <button type="button" className="btn" onClick={() => setPromptOpen(false)}>
                 닫기
@@ -535,6 +585,35 @@ export default function StageRunner({  slug,
                     {isModelStage ? "사용자 (프로젝트/에피소드 자료)" : "대상/입출력"}
                   </div>
                   <pre className="rules-pre" style={{ maxHeight: "32vh", overflow: "auto" }}>{promptData.user}</pre>
+                </div>
+              </div>
+            )}
+            {isModelStage && promptData && (
+              <div className="stack" style={{ gap: "var(--s-2)" }}>
+                <div className="muted" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
+                  답변 — 모델 출력(JSON 또는 텍스트)을 붙여넣으면 서버가 검증하고 파일로 저장합니다
+                </div>
+                <textarea
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  rows={10}
+                  placeholder={stage === "manga-1-source" ? "제공된 원고면 비워 두고 실행해도 됩니다." : "모델의 답변을 여기에 붙여넣으세요."}
+                  style={{ width: "100%", fontFamily: "var(--font-mono, monospace)", fontSize: "var(--text-sm)" }}
+                  disabled={replyBusy}
+                />
+                <div className="row" style={{ gap: "var(--s-2)", alignItems: "center" }}>
+                  <span className="muted" style={{ fontSize: "var(--text-sm)", marginRight: "auto" }}>
+                    {stage === "manga-8-artwork"
+                      ? `원고는 한 번에 한 페이지 — 페이지 카드에서 ${selectedPages.length === 1 ? `${selectedPages[0]}p 선택됨` : "페이지 1개를 선택하세요"}.`
+                      : perBlock ? `화면의 범위 기준입니다.` : "지금 화면의 범위 기준입니다."}
+                  </span>
+                  <button
+                    className="btn btn--primary"
+                    onClick={() => void submitReply()}
+                    disabled={replyBusy || (!replyText.trim() && stage !== "manga-1-source")}
+                  >
+                    {replyBusy ? "실행 중…" : "이 답변으로 실행"}
+                  </button>
                 </div>
               </div>
             )}

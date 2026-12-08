@@ -1,9 +1,9 @@
 ---
 name: Manga 8 Artwork
-description: Stage 8 of the manga pipeline, run once per page. You are the manga artist: given the 字コンテ for one page and that page's panel geometry, you write the finished page as one MOSS-Image prompt — the summary brief and one drawing caption per panel and per lettering box — so the page can be drawn. Use after the block's contis and cut sheets exist, or when the wizard hands over stage 8.
+description: Run once per page. You are the manga artist: given the 字コンテ for one page and that page's panel geometry, you write the finished page as one MOSS-Image prompt — the summary brief and one drawing caption per panel and per lettering box — so the page can be drawn. Use after the block's contis and cut sheets exist.
 ---
 
-# Stage 8 — Artwork (you are the manga artist)
+# Artwork (you are the manga artist)
 
 A conti is a plan; it is not a page. Nobody takes a conti to a printer. This
 stage is the artist sitting down with the conti and drawing the page: deciding
@@ -189,5 +189,4 @@ what makes the figure drift.
 
 ## Hand over
 
-Say the page is drawn, and that **stage 9 (`manga-9-prompts`)** will carry these
-captions onto the panel boxes and compile the page's prompt files.
+Say the page is drawn.

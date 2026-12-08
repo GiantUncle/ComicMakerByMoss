@@ -76,14 +76,21 @@ def get_tiers() -> dict[str, list[int]]:
 
 @router.get("/templates", operation_id="derive_templates")
 def get_templates(slug: str | None = None) -> list[dict[str, Any]]:
-    """Every layout a project may pick: the 13 tier templates and the 196 dataset
-    layouts. When `slug` is given, detailed cuts are filtered by the project's
-    `detail_panels` setting."""
+    """Every layout a project may pick: the merged main + extension catalog.
+
+    Each entry carries the geometry (boxes and polygons), the focus share, the
+    origin (source main / extension), and the managed metadata (frequency, usage,
+    restriction group). The picker draws from the polygons; no preview assets.
+    """
     detail: bool | None = None
     if slug:
         path = projects.PROJECTS / slug / "project.json"
         if path.is_file():
             detail = json.loads(path.read_text(encoding="utf-8")).get("detail_panels", False)
+
+    catalog = build.catalog_summary()
+    if catalog:
+        return catalog
 
     out: list[dict[str, Any]] = list(build.tier_layout_summary())
     for m in build.moss_layout_summary(detail):
@@ -145,12 +152,90 @@ def post_comic_page(body: ComicPageIn) -> dict[str, Any]:
     }
 
 
+def _attach_fonts(page_model: dict[str, Any], conti: dict[str, Any], scale: float = 1.0) -> None:
+    """Give each text shape the size its box was authored for.
+
+    The composition pass declares a box at a fixed letter size; that size is
+    stored with the text. The preview draws the declared box at exactly that
+    size, so words are never re-fitted to their carrier after the fact.
+    Boxes are matched by their page ratio first (so the match survives a
+    canvas tier change), then by their pixel box.
+    """
+    width = float(page_model.get("width") or 1)
+    height = float(page_model.get("height") or 1)
+    by_box: dict[tuple[int, int, int, int], float] = {}
+    by_ratio: list[tuple[tuple[float, float, float, float], float]] = []
+    for t in conti.get("texts", []):
+        size = t.get("font")
+        if not isinstance(size, (int, float)):
+            continue
+        b = t.get("bbox")
+        if isinstance(b, list) and len(b) == 4:
+            by_box[tuple(int(round(float(v))) for v in b)] = float(size)
+        r = t.get("bbox_ratio")
+        if isinstance(r, list) and len(r) == 4:
+            by_ratio.append((tuple(float(v) for v in r), float(size)))
+    for shape in page_model.get("shapes", []):
+        if shape.get("kind") != "text":
+            continue
+        key = (
+            int(round(shape["x"])),
+            int(round(shape["y"])),
+            int(round(shape["x"] + shape["w"])),
+            int(round(shape["y"] + shape["h"])),
+        )
+        size = by_box.get(key)
+        if size is None and by_ratio:
+            ratio = (
+                shape["x"] / width,
+                shape["y"] / height,
+                (shape["x"] + shape["w"]) / width,
+                (shape["y"] + shape["h"]) / height,
+            )
+            best = min(by_ratio, key=lambda rs: max(abs(a - b) for a, b in zip(rs[0], ratio)))
+            if max(abs(a - b) for a, b in zip(best[0], ratio)) <= 0.004:
+                size = best[1]
+        if size is not None:
+            shape["font"] = round(size * scale, 1)
+
+
 class PageIn(BaseModel):
     slug: str
     episode: str
     page: int
     lang: str | None = None       # defaults to the project's language
     tier: str | None = None       # redraw at another canvas size
+
+
+def _attach_refs(model: dict, conti: dict, scale: float) -> None:
+    """Give every text shape the id of the conti text it was compiled from.
+
+    The validator reports by conti id ('p7-d2'), the page draws by shape; the
+    two meet by box, scaled to the tier being drawn.
+    """
+    boxes: list[tuple[list[float], str, bool, str]] = []
+    for t in conti.get("texts", []):
+        b = t.get("bbox")
+        if isinstance(b, list) and len(b) == 4:
+            boxes.append(([float(v) * scale for v in b], str(t.get("id")),
+                          bool(t.get("vertical")), str(t.get("speaker") or "")))
+    if not boxes:
+        return
+    for s in model.get("shapes", []):
+        if s.get("kind") != "text":
+            continue
+        box = [s["x"], s["y"], s["x"] + s["w"], s["y"] + s["h"]]
+        best, best_d, best_v, best_sp = None, 1e9, False, ""
+        for b, tid, vertical, speaker in boxes:
+            dist = sum(abs(b[i] - box[i]) for i in range(4))
+            if dist < best_d:
+                best, best_d, best_v, best_sp = tid, dist, vertical, speaker
+        if best is not None and best_d <= 30.0 * scale:
+            s["ref"] = best
+            s["speaker"] = best_sp
+            # the conti declares whether the words run down the box; the
+            # renderer must not re-infer it from the box's proportions
+            s["vertical"] = best_v
 
 
 @router.post("/page", operation_id="derive_page")
@@ -189,12 +274,24 @@ def post_page(body: PageIn) -> dict[str, Any]:
 
     data = json.loads(prompt[prompt.index("{"):])
     width, height = tier_size(tier)
+    page_model = preview.build(data, width, height)
+    proj_tier = (project.get("canvas") or {}).get("tier", "M")
+    scale = height / tier_size(proj_tier)[1]
+    _attach_fonts(page_model, conti, scale)
+    _attach_refs(page_model, conti, scale)
     return {
         "lang": lang,
         "tier": tier,
         "prompt": prompt,
-        "preview": preview.build(data, width, height),
+        "negative": build.negative(build.negative_style(project)),
+        "preview": page_model,
         "layout": conti.get("layout", {}),
         "split": conti.get("split", "sequence"),
+        # the page's reading direction, so the editor can show it instead of
+        # leaving it implicit in the project file
+        "reading": ((conti.get("layout") or {}).get("reading")
+                    or project.get("reading_direction", "rtl")),
         "panel_count": len(conti.get("panels", [])),
+        # the cuts' reading jobs and rough figure slots, for the page editor
+        "panels": preview.panel_meta(page_model, conti),
     }

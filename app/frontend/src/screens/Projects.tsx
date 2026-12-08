@@ -30,6 +30,17 @@ export default function Projects({
     api.projects().then(setItems).catch((e) => setError(String(e)));
   }, []);
 
+  async function remove(p: ProjectSummary) {
+    const title = pick(p.title, lang) || p.slug;
+    if (!window.confirm(`프로젝트 '${title}' (${p.slug})와 그 안의 모든 파일을 영구 삭제할까요?\n원고·콘티·프롬프트가 모두 사라집니다.`)) return;
+    try {
+      await api.deleteProject(p.slug);
+      setItems((cur) => (cur ? cur.filter((x) => x.slug !== p.slug) : cur));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   if (error) {
     return (
       <Note tone="bad">
@@ -66,15 +77,29 @@ export default function Projects({
 
       <div className="cards cards--wide">
         {items.map((p) => (
-          <button
+          <div
             key={p.slug}
             className="card"
             style={{ textAlign: "left", cursor: "pointer", color: "inherit" }}
             onClick={() => onOpen(p.slug)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onOpen(p.slug); }}
           >
             <div className="between">
               <strong style={{ fontSize: "var(--text-lg)" }}>{pick(p.title, lang) || p.slug}</strong>
-              <span className="chip">{p.mode}</span>
+              <span className="row" style={{ gap: "var(--s-2)", alignItems: "center" }}>
+                <span className="chip">{p.mode}</span>
+                <button
+                  type="button"
+                  className="btn btn--danger"
+                  style={{ minHeight: 28, fontSize: "var(--text-sm)", padding: "0 8px" }}
+                  title="이 프로젝트를 삭제"
+                  onClick={(e) => { e.stopPropagation(); void remove(p); }}
+                >
+                  삭제
+                </button>
+              </span>
             </div>
 
             <p className="muted" style={{ margin: "var(--s-3) 0 0", fontSize: "var(--text-sm)" }}>
@@ -109,7 +134,7 @@ export default function Projects({
                 </div>
               ))}
             </div>
-          </button>
+          </div>
         ))}
       </div>
     </div>

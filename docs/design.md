@@ -267,9 +267,9 @@ output = 산출물 JSON
 | 2 | manga-2-project | **프로젝트** | `project.json` | — |
 | 3 | manga-3-bible | **프로젝트**(풀 확장) | `bible/characters.json`, 화의 `cast` | `bible/APPROVED` |
 | 4 | manga-4-refsheets | **프로젝트**(빠진 시트만) | `bible/characters/<name-slug>/sheet.*` | `bible/SHEETS_APPROVED` |
-| 5 | manga-5-plan | 에피소드 | `episodes/<ep>/plan/page-story-plan.json` | `episodes/<ep>/plan/APPROVED` |
-| 6 | manga-6-conti | 에피소드 | `episodes/<ep>/pages/page-NNN.conti.json` | — |
-| 7 | manga-7-sheets | 에피소드 | `episodes/<ep>/pages/page-NNN.sheet.json` | — |
+| 5 | manga-6-page-plan | 에피소드 | `episodes/<ep>/plan/page-story-plan.json` | `episodes/<ep>/plan/APPROVED` |
+| 6 | manga-5-conti | 에피소드 | `episodes/<ep>/pages/page-NNN.conti.json` | — |
+| 7 | manga-7-layout | 에피소드 | `episodes/<ep>/pages/page-NNN.sheet.json` | — |
 | 8 | manga-8-prompts | 에피소드 | `episodes/<ep>/prompts/` | — |
 
 2·3·4는 프로젝트에 한 번, 새 인물이 나올 때만 증분으로. 1·5·6·7·8은 에피소드마다(6·7·8은 4페이지 블록 단위, 순서 콘티 → 컷 시트 → 프롬프트).
@@ -384,11 +384,11 @@ x_abs = x_centered + W/2      y_abs = y_centered + H/2
 
 ```
 skills/                         ← 원본 (배포 자산, 읽기 전용)
-  manga-6-conti/SKILL.md
+  manga-5-conti/SKILL.md
   manga-craft/comic-planning.md
 
 ~/.comicmaker/skills/           ← 편집본 (사용자 작업)
-  manga-6-conti/SKILL.md        ← 없으면 원본을 읽는다
+  manga-5-conti/SKILL.md        ← 없으면 원본을 읽는다
   manga-craft/comic-planning.md
 ```
 
@@ -464,9 +464,9 @@ ComicMakerByMoss/
 | manga-2-project | 프로젝트 단위 유지. **`panels.min`/`panels.max` 추가(D13)**, `episodes` 배열 |
 | manga-3-bible | **풀 확장**으로 의미 변경 — 새 화의 새 인물만 추가 |
 | manga-4-refsheets | **빠진 시트만** 생성 |
-| manga-5-plan | 경로 변경. `cast` 부분집합을 읽고 **컷 수 범위를 강제**. 레이아웃 선택 UI(페이지별 버튼 → visually picker → `template_suggestion` 저장) |
-| manga-6-conti | 경로 변경. 3언어 `lines` 생성. 컷 수 범위 강제 |
-| manga-7-sheets | 콘티 → `sheet.json`만. 결정적. 박스 좌표 생성 |
+| manga-6-page-plan | 경로 변경. `cast` 부분집합을 읽고 **컷 수 범위를 강제**. 레이아웃 선택 UI(페이지별 버튼 → visually picker → `template_suggestion` 저장) |
+| manga-5-conti | 경로 변경. 3언어 `lines` 생성. 컷 수 범위 강제 |
+| manga-7-layout | 콘티 → `sheet.json`만. 결정적. 박스 좌표 생성 |
 | manga-8-prompts | `sheet.json` → `prompt.txt`/`negative.txt` 컴파일. 결정적. **언어·해상도 전환은 파생 컴파일**로 분리 |
 | manga-craft/pipeline.md | 8단계 경계표, §2.1 검증·리테이크, 콘티 → 컷 시트 → 프롬프트 순서 명시 |
 

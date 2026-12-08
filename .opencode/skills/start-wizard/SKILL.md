@@ -1,24 +1,24 @@
 ---
 name: Start Wizard
-description: Guided one-step-at-a-time setup for a MOSS-Image manga, comic or illustration project. Asks the output mode, where the story comes from, the language and reading direction, the cast, the reference sheets, the page plan and the panel layout — one phase per message, every question defaulted — records the answers in projects/<slug>/wizard.json, and hands each phase to its stage skill. Use when the user says "start", "start wizard", "make a manga / comic / illustration", "continue a project", or invokes the skill with nothing decided yet.
+description: Guided one-step-at-a-time setup for a MOSS-Image manga or comic project. Asks the output mode, where the story comes from, the language and reading direction, the cast, the reference sheets and the panel layout — one phase per message, every question defaulted — and records the answers in projects/<slug>/wizard.json. Use when the user says "start", "start wizard", "make a manga / comic", "continue a project", or invokes the skill with nothing decided yet.
 ---
 
 # Start Wizard
 
 The front door. This skill **asks and records**; it does not build. It carries a
-user who knows nothing from an empty folder to finished prompts by asking one
-phase at a time, then hands each phase to the stage skill that owns it.
+user who knows nothing from an empty folder to finished settings by asking one
+phase at a time.
 
 ## 0. What this skill owns
 
 **One file: `projects/<slug>/wizard.json`.** It is the wizard's memory — the
-answers given and the phase reached — and nothing else. Every stage reads it;
-only this skill writes it.
+answers given and the phase reached — and nothing else. Only this skill writes
+it.
 
 ```jsonc
 {
   "slug": "talk-show",
-  "mode": "manga",                  // illustration | comic | manga
+  "mode": "manga",                  // manga | comic
   "story_route": "provided",        // provided | premise | genre | outline
   "answers": {
     "languages": { "default": "ko", "all": ["ko", "en", "ja"] },
@@ -34,7 +34,7 @@ only this skill writes it.
   },
   "project_settled": ["bible", "sheets"],
   "episodes": [
-    { "id": "ep01", "phase": 7, "settled": ["source", "plan", "conti"] }
+    { "id": "ep01", "phase": 7, "settled": ["source", "conti"] }
   ],
   "updated": "2026-11-05"
 }
@@ -58,8 +58,7 @@ stages that run per episode. A resumed session reads it and knows where it is,
 5. **A gate is presented, then waited on.**
 6. **Use the question tool for a single choice**, plain prose for something the
    user must type. One question per turn either way.
-7. **Hand off, don't build.** Each phase names the stage skill that does the
-   work. Do not restate that skill's pipeline.
+7. **Ask and record only.** The wizard never authors an artifact.
 
 ## 2. Resume
 
@@ -90,17 +89,15 @@ Continue ep02, or start a new episode?
 
 ## 3. Phases
 
-Each phase hands to exactly one stage skill.
-
-| Phase | Scope | Asks | Hands to |
-| --- | --- | --- | --- |
-| 1 Mode | project | what kind of output | — |
-| 2 Story | **episode** | the episode id and title, and where its story comes from | `manga-1-source` |
-| 3 Settings | project | languages, reading, canvas, style, panel range, cut mode | `manga-2-project` |
-| 4 Cast | project | who is in this episode — extends the pool | `manga-3-bible` |
-| 5 Sheets | project | how references are made — draws only the missing ones | `manga-4-refsheets` |
-| 6 Page plan | **episode** | confirm the pages and the rhythm | `manga-5-plan` |
-| 7 Blocks | **episode** | confirm each 4-page block | `manga-6-conti` → `manga-7-sheets` → `manga-8-artwork` → `manga-9-prompts` |
+| Phase | Scope | Asks |
+| --- | --- | --- |
+| 1 Mode | project | what kind of output |
+| 2 Story | **episode** | the episode id and title, and where its story comes from |
+| 3 Settings | project | languages, reading, canvas, style, panel range, cut mode |
+| 4 Cast | project | who is in this episode — extends the pool |
+| 5 Sheets | project | how references are made — only the missing ones |
+| 6 Conti | **episode** | how long the episode is, then review the cuts and rhythm |
+| 7 Build | **episode** | confirm each 4-page block |
 
 Phases 1, 3, 4 and 5 run **once per project**. Phases 2, 6 and 7 run **once per
 episode**: on the first episode they follow phase 1 in order, and on a later
@@ -125,7 +122,6 @@ not phases.
 Q1.1 What are we making?
   1. manga        — multi-panel manuscript pages            [default]
   2. comic        — one illustration with dialogue and SFX
-  3. illustration — one illustration, no dialogue (background text is fine)
 ```
 
 ### Phase 2 — Story route (per episode)
@@ -144,9 +140,7 @@ Q2.2 Do you have this episode's story, or only an idea?
   4. An outline — you expand it into prose
 ```
 
-Then set `story_route` and hand to `manga-1-source`, which writes the episode
-record and the source — pasting, or authoring a treatment and getting approval.
-The wizard does not write the source.
+Then set `story_route`. The wizard does not write the source.
 
 ### Phase 3 — Settings
 
@@ -192,9 +186,7 @@ Q7b Detailed (small) cuts
        five or six."
 ```
 
-Record `detail_panels` in `wizard.json` and `project.json`. It gates the layout
-library: with it off, only 2-4 panel layouts (and no inset panels) are offered;
-with it on, the 5-6 panel and inset layouts open too.
+Record `detail_panels` in `wizard.json` and `project.json`.
 
 ```
 Q8  Default page strategy      (manga only)
@@ -208,11 +200,8 @@ Q8  Default page strategy      (manga only)
     goes and whether a background is drawn.
 ```
 
-Record `story_focus` in `wizard.json` and `project.json`. Stage 5 uses it to pick
-each page's `strategy` and `background_panel`; there is no rule that all pages
-follow one strategy.
-
-Hand to `manga-2-project`.
+Record `story_focus` in `wizard.json` and `project.json`. It is a default, not a
+rule for every page.
 
 ### Phase 4 — Cast
 
@@ -222,10 +211,7 @@ Q4.1 Who is in it?
   2. I'll describe the characters
 ```
 
-The stage skill lists the cast it finds and asks for confirmation; the wizard
-only records the choice in `cast_source`.
-
-Hand to `manga-3-bible`.
+Record the choice in `cast_source`.
 
 ### Phase 5 — Sheets
 
@@ -236,9 +222,7 @@ Q5.1 How should the reference images be made?
   3. no reference images — text descriptors only
 ```
 
-Hand to `manga-4-refsheets`.
-
-### Phase 6 — Page plan (per episode)
+### Phase 6 — Conti (per episode)
 
 ```
 Q6.1 How long should this episode be?
@@ -247,33 +231,26 @@ Q6.1 How long should this episode be?
 ```
 
 ```
-Q6.2 Review the page plan.   (the stage skill prints it first)
+Q6.2 Review the conti.   (print it first)
   a. approve                                   [default]
   b. I want a different page count
-  c. a page's job is wrong — tell me the number
-  d. the pacing is off — which stretch?
+  c. a page's cuts or rhythm are wrong — tell me the number
+  d. a page's shape is wrong (tall/wide/square/close)
 ```
 
-Hand to `manga-5-plan`. The count lands on a multiple of 4 and every page stays
-inside the panel range from Q7.
+The page count is a multiple of 4 inside the panel range from Q7.
 
-### Phase 7 — Blocks
-
-```
-Q7.1 How should the panels be laid out?
-  1. balanced — the stage skill picks a template per page and may adjust  [default]
-  2. template — it picks, without adjusting
-  3. free     — it places the panels and validates
-```
+### Phase 7 — Build (per block)
 
 ```
-Q7.2 Review block N (pages A-D).   (the stage skill prints it first)
+Q7.1 Review block N (pages A-D).   (print the contis first)
   a. build all four                 [default]
   b. change a page before building
   c. rebuild one page
 ```
 
-Hand to `manga-6-conti`, then `manga-7-sheets`, then `manga-8-artwork` (the artist draws each page in words), then `manga-9-prompts`. Repeat per block until the last.
+Build the block, then ask for the next one. The derived plan is not a separate
+step.
 
 ## 5. First message of a fresh run
 
@@ -287,29 +264,24 @@ Nothing exists yet. Let's start.
 Q1.1 What are we making?
   1. manga        — multi-panel manuscript pages            [default]
   2. comic        — one illustration with dialogue and SFX
-  3. illustration — one illustration, no dialogue (background text is fine)
 ```
 
 ## 6. Phase to artifact map
 
-The same map the stage skills use; the wizard only owns the first row.
-
 ```
 projects/<slug>/
-  wizard.json                          start-wizard       PROJECT
-  project.json                         manga-2-project    PROJECT
-  bible/characters.json                manga-3-bible      PROJECT
-  bible/APPROVED                       manga-3-bible      gate
-  bible/characters/<name-slug>/sheet.* manga-4-refsheets  PROJECT
-  bible/SHEETS_APPROVED                manga-4-refsheets  gate
-  episodes/<ep>/episode.json           manga-1-source     EPISODE
-  episodes/<ep>/source/novel.txt       manga-1-source     EPISODE
-  episodes/<ep>/source/APPROVED        manga-1-source     gate
-  episodes/<ep>/plan/page-story-plan.json  manga-5-plan   EPISODE
-  episodes/<ep>/plan/APPROVED          manga-5-plan       gate
-  episodes/<ep>/pages/page-NNN.conti.json  manga-6-conti  EPISODE
-  episodes/<ep>/pages/page-NNN.sheet.json  manga-7-sheets EPISODE
-  episodes/<ep>/pages/page-NNN.art.json    manga-8-artwork EPISODE
-  episodes/<ep>/prompts/page-NNN.prompt.txt    manga-9-prompts
-  episodes/<ep>/prompts/page-NNN.negative.txt  manga-9-prompts
+  wizard.json                            PROJECT
+  project.json                           PROJECT
+  bible/characters.json                  PROJECT
+  bible/APPROVED                         gate
+  bible/characters/<name-slug>/sheet.*   PROJECT
+  bible/SHEETS_APPROVED                  gate
+  episodes/<ep>/episode.json             EPISODE
+  episodes/<ep>/source/novel.txt         EPISODE
+  episodes/<ep>/source/APPROVED          gate
+  episodes/<ep>/pages/page-NNN.conti.json  EPISODE
+  episodes/<ep>/pages/page-NNN.sheet.json  EPISODE
+  episodes/<ep>/pages/page-NNN.art.json    EPISODE
+  episodes/<ep>/prompts/page-NNN.prompt.txt    EPISODE
+  episodes/<ep>/prompts/page-NNN.negative.txt  EPISODE
 ```

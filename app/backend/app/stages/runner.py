@@ -157,6 +157,7 @@ def _project_brief(project: dict, episode: dict | None) -> str:
     lines = [
         f"mode: {project.get('mode')}",
         f"reading_direction: {project.get('reading_direction')}",
+        f"writing_direction: {project.get('writing_direction', 'horizontal')}",
         f"canvas_tier: {project.get('canvas', {}).get('tier')}",
         f"art_style: {project.get('art_style')}",
         f"panel_range: {project.get('panels', {}).get('min')}..{project.get('panels', {}).get('max')}",
@@ -319,6 +320,35 @@ def _default_split(story_job: str) -> str:
         )
     )
     return "even" if sequence else "single"
+
+
+def _panel_mix_hint(project: dict, pages: int) -> str:
+    """The episode's cut-count distribution, derived from the layout policy.
+
+    5 panels is the base (60%), 4 and 6 are secondary, 2 and 3 are impact
+    beats. The project's own range trims the policy and the shares are
+    renormalised, so the hint names the page counts this episode should aim
+    for — never a single default for every page.
+    """
+    try:
+        policy = json.loads(build._res(
+            "manga-craft/templates/panel-layout-policy.json").read_text(encoding="utf-8"))
+        mix = (policy.get("recommended") or {}).get("panelMix") or {}
+    except Exception:
+        mix = {}
+    lo = int((project.get("panels") or {}).get("min") or 1)
+    hi = int((project.get("panels") or {}).get("max") or 9)
+    want = {int(k): float(v) for k, v in mix.items()
+            if lo <= int(k) <= hi and float(v) > 0}
+    total = sum(want.values())
+    if not total:
+        return ""
+    parts = [f"{c} cuts ≈ {pages * w / total:.1f} pages ({w / total:.0%})"
+             for c, w in sorted(want.items(), reverse=True)]
+    return ("- Episode cut-count mix (layout policy, renormalised to "
+            f"{lo}..{hi}): " + ", ".join(parts)
+            + ". The count comes from each page's information; the base count "
+              "is not a default to repeat on every page.")
 
 
 def _focus_brief(project: dict) -> str:
@@ -519,8 +549,27 @@ def _run_bible(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
         + _first_error(issues) + _more_errors(issues)
     )
 
-    pool, changed = _merge_pool(existing, data, ep, replace_ids)
-    _write_json(root / "bible" / "characters.json", pool)
+    pool: dict = {
+        "characters": list(existing.get("characters", [])),
+        "objects": list(existing.get("objects", [])),
+    }
+    incoming_chars = [c for c in data.get("characters", [])
+                      if replace_ids is None or c.get("id") in replace_ids]
+    incoming_objs = [o for o in data.get("objects", [])
+                     if replace_ids is None or o.get("id") in replace_ids]
+    total = len(incoming_chars) + len(incoming_objs)
+    done = 0
+    pool_path = root / "bible" / "characters.json"
+    for bucket, cards in (("characters", incoming_chars), ("objects", incoming_objs)):
+        for card in cards:
+            pool, _ = _merge_pool(pool, {bucket: [card]}, ep, None)
+            _write_json(pool_path, pool)
+            done += 1
+            label = (card.get("name") or {}).get("ko") or card.get("id", "")
+            events.emit(root.name, "stage.progress", stage=stage.id, episode=ep,
+                        block=block, index=done, total=total, label=label)
+    if total == 0:
+        _write_json(pool_path, pool)
 
     pool_ids = {c["id"] for c in pool["characters"]} | {c["id"] for c in pool["objects"]}
     cast = [c for c in data.get("cast", episode.get("cast", []))
@@ -530,8 +579,9 @@ def _run_bible(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
 
     _write_text(root / "bible" / "APPROVED", f"episode {ep} · {_today()}\n")
     return {
-        "note": f"{len(pool['characters'])} characters · changed {', '.join(changed) or '—'}",
-        "files": [_rel(root, root / "bible" / "characters.json"), _rel(root, root / "bible" / "APPROVED")],
+        "note": f"{len(pool['characters'])} characters · changed "
+                f"{', '.join(c.get('id', '') for c in incoming_chars + incoming_objs) or '—'}",
+        "files": [_rel(root, pool_path), _rel(root, root / "bible" / "APPROVED")],
         "issues": issues,
     }
 
@@ -545,12 +595,12 @@ def _run_refsheets(root: Path, stage: Stage, ep: str, caller, dry, feedback, pag
     files: list[str] = []
 
     if branch == "prompt_only":
-        for card in list(bible.get("characters", [])) + list(bible.get("objects", [])):
-            if only is not None and card["id"] not in only:
-                continue
+        cards = [c for c in list(bible.get("characters", [])) + list(bible.get("objects", []))
+                 if (only is None or c["id"] in only) and str(c.get("descriptor", "")).strip()]
+        total = len(cards)
+        done = 0
+        for card in cards:
             descriptor = str(card.get("descriptor", "")).strip()
-            if not descriptor:
-                continue
             folder = root / "bible" / "characters" / card["id"]
             sheet = folder / "sheet.prompt.txt"
             if not sheet.is_file() or feedback or only is not None:
@@ -558,6 +608,10 @@ def _run_refsheets(root: Path, stage: Stage, ep: str, caller, dry, feedback, pag
                 files.append(_rel(root, sheet))
             card.setdefault("reference", {})["sheet"] = "sheet.prompt.txt"
             card["reference"].setdefault("approved", False)
+            done += 1
+            label = (card.get("name") or {}).get("ko") or card["id"]
+            events.emit(root.name, "stage.progress", stage=stage.id, episode=ep,
+                        block=block, index=done, total=total, label=label)
         _write_json(root / "bible" / "characters.json", bible)
 
     gate = root / "bible" / "SHEETS_APPROVED"
@@ -566,134 +620,99 @@ def _run_refsheets(root: Path, stage: Stage, ep: str, caller, dry, feedback, pag
     return {"note": f"branch: {branch}", "files": files, "issues": []}
 
 
-# =============================================================== stage 5 plan
-def _plan_check(project: dict):
-    def check(data: dict) -> list[dict]:
-        return validate.validate_plan(data, project)
-    return check
+# ====================================================== stage 6 page plan (derived)
+def _run_page_plan(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
+    """Derive the page plan from the contis — never author it.
 
-
-def _run_plan(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
+    The conti decides the cuts, the focus and the shapes; this stage only
+    reads them back into one summary and refuses a conti that is missing a
+    field the summary needs. It cannot pick a layout or a panel count.
+    """
     project = _read_json(root / "project.json")
-    episode = _read_json(root / "episodes" / ep / "episode.json")
-    source = _read_text(root / "episodes" / ep / "source" / "novel.txt")
-    lo = project.get("panels", {}).get("min", 3)
-    hi = project.get("panels", {}).get("max", 5)
+    pages_dir = root / "episodes" / ep / "pages"
+    contis: dict[int, dict] = {}
+    for p in sorted(pages_dir.glob("page-*.conti.json")):
+        try:
+            c = _read_json(p)
+        except Exception:
+            continue
+        n = int(c.get("page", 0))
+        if n:
+            contis[n] = c
+    if not contis:
+        raise StageError("no contis — run stage 5 (콘티) first")
 
-    prev = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", None)
-    existing_block = ""
-    scope = ""
-    if prev and pages:
-        existing_block = f"\n# Current plan\n{json.dumps(prev, ensure_ascii=False, indent=2)}\n"
-        scope = (
-            f"Rewrite ONLY pages {sorted(set(pages))}, keeping page_total at "
-            f"{prev.get('page_total')}. Return those pages only:\n"
-        )
+    out_pages: list[dict] = []
+    for n in sorted(contis):
+        c = contis[n]
+        panels = c.get("panels") or []
+        out_pages.append({
+            "page": n,
+            "block": block_of(n),
+            "page_function": c.get("page_function") or c.get("page_type") or "",
+            "page_type": c.get("page_type"),
+            "story_job": c.get("story_job", ""),
+            "source_span": c.get("source_span"),
+            "reader_state": c.get("reader_state"),
+            "page_turn_hook": c.get("page_turn_hook", ""),
+            "split": c.get("split"),
+            "focus_cut": c.get("focus_cut"),
+            "cut_count": len(panels),
+            "cut_shapes": [p.get("shape") or "any" for p in panels],
+            "rhythm": c.get("rhythm", "varied"),
+        })
 
-    raw_target = episode_pages if episode_pages is not None else project.get("episode_pages")
-    try:
-        target_pages = int(raw_target) if raw_target is not None else 12
-    except Exception:
-        target_pages = 12
-    if target_pages < 4:
-        target_pages = 4
-    target_pages = max(4, min(32, round(target_pages / 4) * 4))
-
-    if prev and pages:
-        total_instruction = f"Keep page_total at {prev.get('page_total')} (do not change it)."
-    else:
-        total_instruction = (
-            f"Set page_total to {target_pages} (project setting: episode_pages, a multiple of 4). "
-            "Plan the source to fit this page count; adjust pacing/beats so the story fills these pages."
-        )
-
-    system = _system_prompt(stage)
-    base = (
-        f"# Project\n{_project_brief(project, episode)}\n"
-        f"{existing_block}\n"
-        f"# Source\n{source}\n\n"
-        f"# Task\n{total_instruction} Plan in spreads of two pages.\n" + scope +
-        f'Return exactly {{"slug": "<slug>", "page_total": <multiple of 4>, '
-        '"page_total_basis": "<why this count fits>", "pages": [<page>...]}.\n'
-        f"Each page is {{page, block, page_function, story_job, source_span, "
-        f"reader_state {{knows, learns, question}}, page_turn_hook, beats [..], "
-        f"panel_target, template_suggestion, split, focus}}. "        f"`split`: default `single` (one emphasized moment/subject with a dominant panel + focus person/place/moment); use `even` ONLY for true step-by-step sequence, internal thought process, or repetitive/routine process (cleaning/work/training/time passing) with no single key beat. Most pages must be `single`. "
-        f"panel_target must be inside {lo}..{hi}.\n"
-        f"{FOCUS_BRIEF}\n"
-        f"# Every page gets its own layout\n"
-        f"A layout is used once. A layout already named on an earlier page is "
-        f"left out of the list below; if the list is short, change the panel "
-        f"count first. The same layout never appears on two pages of the "
-        f"episode.\n"
-        f"# Available layouts (template_suggestion must be one of these ids, and "
-        f"its panel count must equal the number of panels on the page)\n"
-        f"{_layout_menu(project, exclude=_used_layouts(prev, pages))}\n\n"
-        f"{_focus_brief(project)}"
-    )
-    if dry:
-        return {"dry": True, "system": system, "user": base}
-
-    if prev and pages:
-        # validate the merged result, not just the returned slice
-        def check(data: dict) -> list[dict]:
-            merged = {**prev, "pages": _merge_pages(prev.get("pages", []), data.get("pages", []))}
-            merged["page_total"] = prev.get("page_total")
-            return validate.validate_plan(merged, project)
-
-        data, issues, tries = _ask_until_valid(stage, system, base, caller, check, feedback)
-        if validate.errors(issues):
-            raise StageError(
-        "the plan still fails validation after "
-        f"{tries} attempts ({_error_count(issues)} errors): "
-        + _first_error(issues) + _more_errors(issues)
-    )
-        plan = {**prev, "pages": _merge_pages(prev.get("pages", []), data.get("pages", []))}
-        plan.setdefault("slug", prev.get("slug", root.name))
-        plan.setdefault("page_total_basis", prev.get("page_total_basis", ""))
-    else:
-        data, issues, tries = _ask_until_valid(stage, system, base, caller, _plan_check(project), feedback)
-        if validate.errors(issues):
-            raise StageError(
-        "the plan still fails validation after "
-        f"{tries} attempts ({_error_count(issues)} errors): "
-        + _first_error(issues) + _more_errors(issues)
-    )
-        plan = data
-
-    page_total = int(plan["page_total"])
-    plan["page_total"] = page_total
-    pages_out = sorted(plan.get("pages", []), key=lambda p: int(p.get("page", 0)))
-    valid = set(_valid_templates(project))
-    for i, page in enumerate(pages_out, start=1):
-        page.setdefault("page", i)
-        page["block"] = block_of(int(page["page"]))
-        target = int(page.get("panel_target", lo))
-        page["panel_target"] = min(max(target, lo), hi)
-        if page.get("template_suggestion") not in valid:
-            page["template_suggestion"] = _default_template(project, page["panel_target"])
-        if page.get("split") not in ("even", "single"):
-            page["split"] = _default_split(page.get("story_job", ""))
-        # the split decides whether a focus exists at all: never both
-        if page["split"] == "even":
-            page["focus"] = None
-        elif page.get("focus") not in ("person", "place", "moment"):
-            page["focus"] = "moment"
-        page.pop("background_panel", None)
-    _unrepeat_layouts(project, pages_out)
-    plan["pages"] = pages_out
-
+    plan = {
+        "slug": root.name,
+        "page_total": len(contis),
+        "page_total_basis": f"derived from {len(contis)} conti pages",
+        "pages": out_pages,
+    }
+    target = int(project.get("episode_pages") or 0)
+    complete = target == 0 or len(contis) >= target
+    issues = validate.validate_derived_plan(plan, list(contis.values()), project)
+    if not complete:
+        issues.append(validate.issue(
+            "warning", "plan.incomplete", "plan",
+            f"only {len(contis)} of {target} conti pages exist - the plan is a "
+            "progress report and is not approved; finish stage 5 (all blocks) "
+            "first"))
+    errs = validate.errors(issues)
     plan_path = root / "episodes" / ep / "plan" / "page-story-plan.json"
-    _write_json(plan_path, plan)
-    episode["page_total"] = page_total
-    _write_json(root / "episodes" / ep / "episode.json", episode)
     gate = root / "episodes" / ep / "plan" / "APPROVED"
-    _write_text(gate, f"{plan.get('page_total_basis', '')} · {_today()}\n")
-    return {
-        "note": f"{page_total} pages planned",
-        "files": [_rel(root, plan_path), _rel(root, gate)],
+    res = {
+        "note": (f"{len(contis)} pages summarised from the contis"
+                 + ("" if complete else f" · partial ({len(contis)}/{target})"))
+                + ("" if not errs else f" · {len(errs)} error(s)"),
+        "warnings": [i["message"] for i in validate.warnings(issues)],
+        "files": [],
         "issues": issues,
     }
-
+    if dry:
+        res["system"] = "결정적 단계(코드 실행)입니다. AI 프롬프트가 없습니다."
+        res["user"] = (f"콘티 → 페이지 계획 파생\n대상: 콘티 {len(contis)}장"
+                       + ("" if complete else f" (아직 {target}장 중 {len(contis)}장)")
+                       + "\n출력: plan/page-story-plan.json (template_suggestion/panel_target 금지)")
+        return res
+    if errs:
+        raise StageError(
+            "the plan cannot be derived; fix the conti (stage 5): "
+            + _first_error(issues) + _more_errors(issues)
+        )
+    _write_json(plan_path, plan)
+    episode = _read_json(root / "episodes" / ep / "episode.json", {})
+    episode["page_total"] = len(contis)
+    _write_json(root / "episodes" / ep / "episode.json", episode)
+    if complete:
+        _write_text(gate, f"derived from {len(contis)} contis · {_today()}\n")
+        res["files"] = [_rel(root, plan_path), _rel(root, gate)]
+    else:
+        # a partial plan must not carry the gate: stage 7 requires it
+        gate.unlink(missing_ok=True)
+        res["files"] = [_rel(root, plan_path)]
+    events.emit(root.name, "stage.progress", stage=stage.id, episode=ep, block=block,
+                index=1, total=1, label=f"{len(contis)} pages")
+    return res
 
 def _merge_pages(existing: list[dict], incoming: list[dict]) -> list[dict]:
     by_page = {int(p.get("page", 0)): p for p in existing}
@@ -702,13 +721,13 @@ def _merge_pages(existing: list[dict], incoming: list[dict]) -> list[dict]:
     return [by_page[k] for k in sorted(by_page)]
 
 
-# ============================================================== stage 6 conti
+# ============================================================ stage 5 conti
 def _conti_check(project: dict):
     def check(data: dict) -> list[dict]:
         contis = data.get("pages") or (data if isinstance(data, list) else [])
         out: list[dict] = []
         for conti in contis:
-            out += validate.validate_conti(conti, project)
+            out += validate.validate_conti(conti, project, require_layout=False)
         if not contis:
             out.append(validate.issue("error", "conti.none", "reply", "no pages in the reply"))
         return out
@@ -732,24 +751,6 @@ def _merge_cuts(existing: dict, incoming: dict, panel_numbers: set[int]) -> dict
     return merged
 
 
-def _menu_exclude(plan: dict, selected: list[int]) -> set[str]:
-    """Layouts the rest of the episode already uses — off the menu for this block.
-
-    Only the pages being written now may reuse nothing; pages outside this block
-    keep their layout and it is taken out of the list, so the same drawing never
-    shows up twice in the episode.
-    """
-    doing = {int(p) for p in (selected or [])}
-    out: set[str] = set()
-    for p in plan.get("pages", []):
-        if doing and int(p.get("page", 0)) in doing:
-            continue
-        tpl = p.get("template_suggestion")
-        if isinstance(tpl, str) and tpl:
-            out.add(tpl)
-    return out
-
-
 def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller, dry, feedback) -> dict:
     by_page: dict[int, set[int]] = {}
     for c in cuts:
@@ -759,7 +760,7 @@ def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller,
     for n in sorted(by_page):
         p = root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json"
         if not p.is_file():
-            raise StageError(f"missing conti for page {n} — run stage 6 first")
+            raise StageError(f"missing conti for page {n} — run stage 5 (콘티) first")
         existing[n] = _read_json(p)
 
     targets = ", ".join(f"page {n} panel {sorted(v)}" for n, v in sorted(by_page.items()))
@@ -775,12 +776,11 @@ def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller,
         f"# Current conti — keep everything else identical\n"
         f"{json.dumps(list(existing.values()), ensure_ascii=False, indent=2)}\n\n"
         f"# Task\nRewrite ONLY these cuts: {targets}. Change the beat, shot, angle, "
-        "characters, anchor_of, dialogue and sfx of the named panels, and their text "
-        "entries. Return full contis for those pages with every OTHER panel and text "
-        "left exactly as given. Return {\"pages\": [<conti>...]}. Exactly one "
-        "anchor_of per character per page. Set `split` to match the page: even "
-        "for an even progression, single when one panel carries the page. A `bg` "
-        "belongs to a panel that establishes the place; the rest carry none."
+        "characters, anchor_of, shape, intent, dialogue and sfx of the named panels, "
+        "and their text entries. Return full contis for those pages with every OTHER "
+        "panel and text left exactly as given. Return {\"pages\": [<conti>...]}. "
+        "Exactly one anchor_of per character per page. A `bg` belongs to a panel "
+        "that establishes the place; the rest carry none."
     )
     if feedback:
         base += f"\n\n# The user asks\n{feedback.strip()}"
@@ -795,7 +795,8 @@ def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller,
             n = int(conti.get("page", 0))
             if n in existing:
                 seen += 1
-                out += validate.validate_conti(_merge_cuts(existing[n], conti, by_page[n]), project)
+                out += validate.validate_conti(_merge_cuts(existing[n], conti, by_page[n]),
+                                               project, require_layout=False)
         if seen == 0:
             out.append(validate.issue("error", "conti.none", "reply", "no pages in the reply"))
         return out
@@ -820,12 +821,24 @@ def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller,
     return {"note": f"cuts rewritten — {targets}", "files": files, "issues": issues}
 
 
+_PAGE_TYPE_BRIEF = (
+    "page_type fixes the composition, not one universal shape:\n"
+    "- character_intro: background cut -> large character cut (full body / appeal)\n"
+    "- dialogue: speaker -> listener; a reply sits after/behind the listener; do not repeat the same two-shot\n"
+    "- debate: repeated two-shots are legal 3-4 cuts; repetition is the meaning (rhythm repeat)\n"
+    "- montage / process: equal-size cuts repeating the action (mopping, dusting, dishes); rhythm repeat\n"
+    "- reaction: one-character close-up; the mass may sit on one side (intent reaction)\n"
+    "- reveal: the reveal gets the focus cut; the cut before withholds it\n"
+    "- action: the motion/impact gets the focus cut; the flow is one direction\n"
+    "- transition: a place/time bridge; no dialogue unless it carries the turn\n"
+)
+
+
 def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
     project = _read_json(root / "project.json")
     tier = project.get("canvas", {}).get("tier", "M")
     width, height = build.tier_size(tier)
     episode = _read_json(root / "episodes" / ep / "episode.json")
-    plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json")
     bible = _read_json(root / "bible" / "characters.json", {"characters": [], "objects": []})
     source = _read_text(root / "episodes" / ep / "source" / "novel.txt")
 
@@ -833,78 +846,122 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
     cast = [cards[c] for c in episode.get("cast", []) if c in cards]
 
     if cuts:
-        return _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller, dry, feedback)
+        return _run_conti_cuts(root, stage, ep, project, episode, None, cast, cuts, caller, dry, feedback)
 
-    page_total = int(plan.get("page_total", len(plan.get("pages", []))))
+    target = episode_pages if episode_pages is not None else project.get("episode_pages")
+    try:
+        page_total = int(target) if target is not None else 12
+    except Exception:
+        page_total = 12
+    page_total = max(4, min(32, round(page_total / 4) * 4))
+
     block = _block_from_pages(pages) if pages else block
     wanted = block_pages(page_total, block)
     selected = [p for p in (pages or wanted) if p in wanted] or wanted
-    slice_ = [p for p in plan.get("pages", []) if int(p.get("page", 0)) in set(selected)]
-    if not slice_:
-        raise StageError(f"no plan pages for {selected}")
+    first = selected[0]
 
-    existing = {}
-    for n in wanted:
-        p = root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json"
-        if p.is_file() and n not in selected:
-            existing[n] = _read_json(p)
+    # what the previous block already wrote: continuity of place, screen side,
+    # time — and the source offset this block has to continue from.
+    pages_dir = root / "episodes" / ep / "pages"
+    previous: list[dict] = []
+    for p in sorted(pages_dir.glob("page-*.conti.json")):
+        n = int(p.stem.split("-")[1].split(".")[0])
+        if n < first:
+            try:
+                previous.append(_read_json(p))
+            except Exception:
+                pass
+    prev_end = 0
+    for c in previous:
+        span = c.get("source_span") or []
+        if isinstance(span, list) and len(span) == 2:
+            prev_end = max(prev_end, int(span[1]))
 
     system = _system_prompt(stage)
     base = (
-        f"# Project\n{_project_brief(project, episode)}\n\n"
+        f"# Project\n{_project_brief(project, episode)}\n"
+        f"episode_pages (target total): {page_total}\n\n"
+        f"# Canvas: {width} x {height} px — every text bbox stays inside it\n\n"
         f"# Cast cards (use identifiers, never names unless drawn)\n"
         f"{json.dumps(cast, ensure_ascii=False, indent=2)}\n\n"
-        f"# Plan slice (pages {selected[0]}..{selected[-1]})\n"
-        f"{json.dumps(slice_, ensure_ascii=False, indent=2)}\n\n"
-        + (f"# Pages already built, keep them consistent\n"
-           f"{json.dumps(list(existing.values()), ensure_ascii=False, indent=2)}\n\n" if existing else "")
+        + (f"# Previous contis — keep place, screen side and time consistent\n"
+           f"{json.dumps(previous, ensure_ascii=False, indent=2)}\n\n" if previous else "")
         + f"# Source\n{source}\n\n"
-        f"# Task\nWrite one 字コンテ per page for pages {selected}. "
-        "Return exactly {\"pages\": [<conti>...]} (only those pages). Each conti is: "
-        "{page, spread, split, story_job, page_turn_hook, style, "
-        "layout {template_id, size_tier, reading}, cast_index [{label, anchors}], "
+        f"# Task\nSplit the story into {page_total} pages and author ONE 字コンテ per page. "
+        f"Write ONLY pages {selected} (block {block} of {max(1, page_total // 4)}). "
+        f"Return exactly {{\"pages\": [<conti>...]}} for those pages.\n"
+        f"Page {first} begins at source offset {prev_end} and continues from there.\n\n"
+        "Each conti is:\n"
+        "{page, spread, split, page_type, rhythm, focus_cut, story_job, source_span [start,end], "
+        "reader_state {knows, learns, question}, page_turn_hook, page_function, style, "
+        "layout {size_tier, reading}, cast_index [{label, anchors}], "
         "panels [{n, tier, shot, angle, beat, anchor_of, characters, ref_ids, bg, "
-        "eyeline {subject, dir}, transition, dialogue [ids], sfx [ids]}], "
+        "eyeline {subject, dir}, transition, shape, focus, object_at, object_scale, intent, "
+        "dialogue [ids], sfx [ids], beats [ids|'text']}], "
         "texts [{id, kind, panel_ref, speaker, lines {ko:[..], en:[..], ja:[..]}, "
-        "bubble, tail, bbox [x1,y1,x2,y2], vertical}], validation {passed, issues}}. "
-        f"Every text bbox must sit INSIDE the canvas {width}x{height} px: 0 <= x1 < x2 <= {width} "
-        f"and 0 <= y1 < y2 <= {height}. A box that leaves the canvas is clipped by the model. "
-        "Set vertical true for a tall narrow box, false for a wide one. "
-        "The number of panels must equal the layout's. Exactly one anchor_of per "
-        "character per page. Author all three languages in parallel. Carry the page's "
-        "`split` and `focus` from the plan. `focus` names the one subject a "
-        "single page carries — person, place, or moment — and its panel is the "
-        "leading one; an even page has no focus and no leading panel. `bg` "
-        "belongs to the panels that establish the place; the rest carry none.\n\n"
-        "# Available layouts — layout.template_id must be one of these ids, its panel "
-        "count must equal the number of panels on the page, and its page type must "
-        "match the page's `split` (even for an equal order, single when one panel "
-        "leads)\n"
-        f"{_layout_menu(project, _split_of(plan, selected), _menu_exclude(plan, selected))}\n\n"
-        f"{_focus_brief(project)}"
+        "bubble, tail, bbox [x1,y1,x2,y2], vertical}], validation {passed, issues}}.\n\n"
+        "Rules:\n"
+        "- split: `single` when one cut carries the page (focus_cut names it and exactly that "
+        "panel has focus: true); `even` for a true step-by-step/montage page (focus_cut null, "
+        "no focus marks).\n"
+        "- page_type: one of character_intro, dialogue, debate, montage, process, reaction, "
+        "reveal, action, transition. rhythm: varied, or repeat only for process/montage/debate.\n"
+        "- shape on every cut: tall | wide | square | close | any. The layout is chosen later "
+        "to satisfy these; do NOT name a template, a panel count target or a layout id.\n"
+        "- A detail of a character's body or clothing (a hand, shoe, sleeve, watch) "
+        "names that character in characters/ref_ids and the beat describes the "
+        "visible piece with the card's anchors (charcoal pinstripe trousers, "
+        "black oxford shoes) — never an ownerless 'polished shoe'.\n"
+        "- object_at: left | center | right for an object cut; object_scale multiplies the "
+        "object so it can fill the cut; intent records a declared exception "
+        "(reaction, object_fill, looking_away).\n"
+        "- beats is the reading order inside the cut: a figure id, or 'text' for the next "
+        "lettering item. Write it for every cut with two or more entities.\n"
+        "- source_span must be contiguous: the next page starts where this one ends.\n"
+        f"- total panels per page stays inside {project.get('panels', {}).get('min', 1)}.."
+        f"{project.get('panels', {}).get('max', 8)}.\n"
+        f"{_panel_mix_hint(project, page_total)}\n"
+        f"- Every text bbox sits INSIDE the canvas: 0 <= x1 < x2 <= {width} and "
+        f"0 <= y1 < y2 <= {height}.\n"
+        "- Author all three languages in parallel (ko, en, ja).\n"
+        f"- Project writing_direction is `{project.get('writing_direction', 'horizontal')}`: "
+        "set each text entry's `vertical` to match (horizontal -> false, vertical -> true). "
+        "A single text may override it when the panel needs it.\n\n"
+        f"# Composition by page type\n{_PAGE_TYPE_BRIEF}"
     )
+    if feedback:
+        base += f"\n\n# The user asks\n{feedback.strip()}"
     if dry:
         return {"dry": True, "system": system, "user": base}
 
     data, issues, tries = _ask_until_valid(stage, system, base, caller, _conti_check(project), feedback)
-    errors = validate.errors(issues)
-    if errors:
+    if validate.errors(issues):
         raise StageError(
         "the conti still fails validation after "
         f"{tries} attempts ({_error_count(issues)} errors): "
-        + _first_error(issues)
-        + _more_errors(issues)
+        + _first_error(issues) + _more_errors(issues)
     )
 
     contis = data.get("pages") or (data if isinstance(data, list) else [])
     files = []
     for conti in contis:
         n = int(conti["page"])
-        if n not in selected:
+        if n not in wanted:
             continue
         p = root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json"
         _write_json(p, conti)
         files.append(_rel(root, p))
+        events.emit(root.name, "stage.progress", stage=stage.id, episode=ep,
+                    block=block, index=len(files), total=len(wanted),
+                    label=f"page {n}", page=n)
+
+    # the episode's conti gate: stamped only when every page of the target exists
+    if all((pages_dir / f"page-{n:03d}.conti.json").is_file()
+           for n in range(1, page_total + 1)):
+        gate = pages_dir / "CONTI_APPROVED"
+        _write_text(gate, f"{page_total} pages · {_today()}\n")
+        files.append(_rel(root, gate))
+
     return {"note": f"conti for pages {selected[0]}..{selected[-1]}", "files": files, "issues": issues}
 
 
@@ -912,8 +969,113 @@ def _block_from_pages(pages: list[int]) -> int:
     return block_of(min(pages))
 
 
-# ============================================================ stage 7 sheets
-def _run_sheets(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
+# =========================================================== stage 7 layout
+def _aspect_ok(shape: str, box: list[float], width: int, height: int) -> bool:
+    """Does a normalized template box give the cut the shape it asked for?"""
+    if shape in ("any", "close", "", None):
+        return True
+    w = max(1e-6, (box[2] - box[0]) * width)
+    h = max(1e-6, (box[3] - box[1]) * height)
+    ratio = w / h
+    if shape == "tall":
+        return ratio <= 1 / 1.2
+    if shape == "wide":
+        return ratio >= 1.2
+    if shape == "square":
+        return 0.9 <= ratio <= 1.1
+    return True
+
+
+def _template_fits(row: dict, shapes: list[str], width: int, height: int) -> bool:
+    boxes = row.get("bboxes") or []
+    if len(boxes) != len(shapes):
+        return False
+    return all(_aspect_ok(s, b, width, height) for s, b in zip(shapes, boxes))
+
+
+def _focus_weights(n: int, focus_cut: object, split: str | None,
+                   dominant: float = 0.5) -> list[float]:
+    """Weights that make the focus cut clearly dominant (rows: heights)."""
+    if split == "even" or not isinstance(focus_cut, int) or not (1 <= focus_cut <= n):
+        return [round(1.0 / n, 3)] * n
+    w = [round((1.0 - dominant) / max(1, n - 1), 3)] * n
+    w[focus_cut - 1] = dominant
+    total = sum(w) or 1.0
+    return [round(x / total, 3) for x in w]
+
+
+def _px_aspect_ok(shape: str, box: list[float]) -> bool:
+    if shape in ("any", "close", "", None):
+        return True
+    w = max(1e-6, box[2] - box[0])
+    h = max(1e-6, box[3] - box[1])
+    ratio = w / h
+    if shape == "tall":
+        return ratio <= 1 / 1.2
+    if shape == "wide":
+        return ratio >= 1.2
+    if shape == "square":
+        return 0.9 <= ratio <= 1.1
+    return True
+
+
+def _layout_sig(template_id: str, tier: str, reading: str,
+                weights: list[float] | None,
+                focus_share: float | None = None,
+                focus_n: int | None = None,
+                policy: dict | None = None) -> tuple | None:
+    try:
+        boxes, _ = build.panel_boxes(template_id, tier, reading, weights,
+                                     focus_share, focus_n, policy)
+        areas = [max(0.0, (b["bbox"][2] - b["bbox"][0]) *
+                     (b["bbox"][3] - b["bbox"][1])) for b in boxes]
+        total = sum(areas) or 1.0
+        return tuple(round(a / total, 2) for a in areas)
+    except Exception:
+        return None
+
+
+def _boxes_fit(panels: list[dict], shapes: list[str], focus_cut: object,
+               split: str | None, width: int, height: int,
+               policy: dict | None = None) -> bool:
+    ordered = sorted(panels, key=lambda p: p.get("n", 0))
+    if len(ordered) != len(shapes):
+        return False
+    if not all(_px_aspect_ok(s, p["bbox"]) for s, p in zip(shapes, ordered)):
+        return False
+    for i in range(len(ordered)):
+        for j in range(i + 1, len(ordered)):
+            a, b = ordered[i]["bbox"], ordered[j]["bbox"]
+            ox = min(a[2], b[2]) - max(a[0], b[0])
+            oy = min(a[3], b[3]) - max(a[1], b[1])
+            if ox > 2 and oy > 2:
+                return False
+    if split == "single" and isinstance(focus_cut, int) and 1 <= focus_cut <= len(ordered):
+        areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1]))
+                 for p in ordered]
+        f = areas[focus_cut - 1]
+        rest = [a for i, a in enumerate(areas) if i != focus_cut - 1]
+        if f < max(areas) - 1e-6:
+            return False
+        # the validator wants a visible lead, not a 1px win
+        if rest and max(rest) > 0 and f <= max(rest) * 1.01:
+            return False
+        total_area = sum(areas) or 1.0
+        fair = 1.0 / len(ordered)
+        lead = float((policy or build.DEFAULT_LAYOUT)["focus_lead"])
+        cap = min(0.45, fair + lead)
+        if (f / total_area) > cap + 0.02:
+            return False
+        if min(areas) / total_area < 0.5 * fair:
+            return False
+    return True
+
+
+def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
+    """Fit a layout to each conti page: the conti already decided the cuts and
+    the shapes, so this stage only chooses geometry. It writes the template back
+    into the conti and the boxes into the sheet. No template that matches is a
+    stage error, never a silent re-shape of the page."""
     project = _read_json(root / "project.json")
     bible = _read_json(root / "bible" / "characters.json", {"characters": [], "objects": []})
     plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json")
@@ -922,36 +1084,215 @@ def _run_sheets(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
     wanted = list(pages) if pages else block_pages(page_total, block)
     characters = {c["id"]: c for c in bible.get("characters", [])}
     lang = project.get("languages", {}).get("default", "ko")
+    tier = project.get("canvas", {}).get("tier", "M")
+    width, height = build.tier_size(tier)
+    reading = project.get("reading_direction") or project.get("reading") or "rtl"
+    policy = build.layout_policy(project)
 
     pages_dir = root / "episodes" / ep / "pages"
     files: list[str] = []
     issues: list[dict] = []
 
+    # only earlier pages constrain this page: layouts are chosen in page order,
+    # so re-running block 2 does not treat a later block's old shape as fixed
+    first_wanted = min(wanted) if wanted else 1
+    used_ids: set[str] = set()
+    used_sigs: set[tuple] = set()
+    for other in sorted(pages_dir.glob("page-*.conti.json")):
+        n = int(other.stem.split("-")[1].split(".")[0])
+        if n >= first_wanted:
+            continue
+        try:
+            c = _read_json(other)
+        except Exception:
+            continue
+        tpl = (c.get("layout") or {}).get("template_id")
+        if tpl:
+            used_ids.add(str(tpl).split("#")[0])
+            sig = _layout_sig(
+                str(tpl), c.get("layout", {}).get("size_tier") or tier,
+                c.get("layout", {}).get("reading") or reading,
+                c.get("layout", {}).get("weights"),
+                c.get("layout", {}).get("focus_share"), c.get("focus_cut"),
+                policy)
+            if sig:
+                used_sigs.add(sig)
+
+    done = 0
     for n in wanted:
         conti_path = pages_dir / f"page-{n:03d}.conti.json"
         if not conti_path.is_file():
-            raise StageError(f"missing conti for page {n} — run stage 6 (콘티) first")
+            raise StageError(f"missing conti for page {n} — run stage 5 (콘티) first")
         conti = _read_json(conti_path)
-        issues += validate.validate_conti(conti, project)
+        panels = conti.get("panels") or []
+        if not panels:
+            raise StageError(f"page {n} has no cuts")
+        split = conti.get("split")
+        focus_cut = conti.get("focus_cut")
+        shapes = [p.get("shape") or "any" for p in panels]
+        layout = conti.setdefault("layout", {})
+        template_id = layout.get("template_id")
+        if template_id:
+            sig = _layout_sig(
+                str(template_id), layout.get("size_tier") or tier,
+                layout.get("reading") or reading, layout.get("weights"),
+                layout.get("focus_share"), focus_cut, policy)
+            try:
+                existing_boxes, _ = build.panel_boxes(
+                    str(template_id), layout.get("size_tier") or tier,
+                    layout.get("reading") or reading, layout.get("weights"),
+                    layout.get("focus_share"), focus_cut, policy)
+            except Exception:
+                existing_boxes = []
+            if not existing_boxes or not _boxes_fit(
+                    existing_boxes, shapes, focus_cut, split, width, height,
+                    policy):
+                sig = None
+                template_id = None
+                layout.pop("template_id", None)
+                layout.pop("weights", None)
+                layout.pop("focus_share", None)
+            elif str(template_id).split("#")[0] in used_ids or (
+                    sig is not None and sig in used_sigs):
+                # the same layout or the same composition already exists on
+                # another page: re-pick instead of shipping a duplicate
+                template_id = None
+                layout.pop("template_id", None)
+                layout.pop("weights", None)
+                layout.pop("focus_share", None)
+            elif sig:
+                used_sigs.add(sig)
+        # an auto-placed box is not a declaration: when the words change, drop it
+        # and let the build size the balloon again. A box the author wrote stays.
+        for t in conti.get("texts", []):
+            if t.get("box_source") == "auto":
+                t.pop("bbox", None)
+
+        if not template_id:
+            focus = [int(focus_cut)] if split == "single" and isinstance(focus_cut, int) else []
+            mode = "single" if focus else "equal"
+            cands = build.search_layouts(
+                len(panels), focus, mode=mode,
+                origin="source",
+            )
+            if not cands:
+                cands = build.search_layouts(len(panels), focus, mode=mode)
+            cands = [c for c in cands if c["id"] not in used_ids]
+            fits = [c for c in cands if _template_fits(c, shapes, width, height)
+                    and (_layout_sig(c["id"], tier, reading, None, None, None,
+                                     policy) or ()) not in used_sigs]
+            if split == "even":
+                equal = [c for c in fits if c.get("equal")]
+                fits = equal or fits
+            focus_share: float | None = None
+            if not fits:
+                # No template has the focus cut naturally largest. The catalog
+                # still supplies the arrangement: focus_share enlarges the
+                # story's cut on that layout and shrinks the rest. No layout is
+                # invented, and a diagonal base is skipped because its boxes
+                # overlap by design.
+                bases = [r for r in build.layout_index()
+                         if r["panels"] == len(panels) and not r["strip"]
+                         and r["id"] not in used_ids and not r.get("diagonal")
+                         and not r.get("uneven")]
+                bases.sort(key=lambda r: (r.get("origin") != "source", r["id"]))
+                for base in bases:
+                    for share in (0.5, 0.46, 0.54, 0.42):
+                        boxes, _ = build.panel_boxes(
+                            base["id"], tier, reading, None, share, focus_cut,
+                            policy)
+                        if not _boxes_fit(boxes, shapes, focus_cut, split,
+                                          width, height, policy):
+                            continue
+                        sig = _layout_sig(base["id"], tier, reading, None,
+                                          share, focus_cut, policy)
+                        if sig in used_sigs:
+                            continue
+                        fits = [base]
+                        focus_share = share
+                        if sig:
+                            used_sigs.add(sig)
+                        break
+                    if fits:
+                        break
+            if not fits:
+                doms = sorted({int(r["dominant_n"]) for r in build.layout_index()
+                               if r["panels"] == len(panels) and not r["strip"]
+                               and not r.get("uneven") and not r.get("diagonal")
+                               and r.get("dominant_n")})
+                raise StageError(
+                    f"page {n}: no catalog layout fits {len(panels)} cuts with "
+                    f"shapes {shapes} and focus cut {focus_cut}. Fix the PAGE, "
+                    "not the catalog: (1) pages_reorder_cut {page, from_n, to_n} "
+                    "to move the focus beat onto a cut the layout makes dominant"
+                    + (f" — layouts with {len(panels)} cuts dominate at cuts {doms}"
+                       if doms else "")
+                    + "; (2) change the page's cut count (merge/split); "
+                    "(3) layouts_search lists real candidates. Never invent a "
+                    "layout or enlarge a focus past the fair share + 8 points."
+                )
+            template_id = fits[0]["id"]
+            layout["template_id"] = template_id
+            layout.setdefault("size_tier", tier)
+            layout.setdefault("reading", reading)
+            layout.pop("weights", None)
+            if focus_share:
+                layout["focus_share"] = focus_share
+            else:
+                layout.pop("focus_share", None)
+
+        final_sig = _layout_sig(
+            str(layout.get("template_id")), layout.get("size_tier") or tier,
+            layout.get("reading") or reading, layout.get("weights"),
+            layout.get("focus_share"), focus_cut, policy)
+        if final_sig:
+            used_sigs.add(final_sig)
+        used_ids.add(str(layout.get("template_id")).split("#")[0])
+
+        # the lettering authoring pass declares boxes for texts that have none,
+        # once; the build then draws those boxes verbatim
+        build.author_missing_texts(conti, project)
+        issues += validate.validate_conti(conti, project, require_layout=True)
         draft = build.build_page(conti, project, characters, lang)
+        # the page's real text boxes become the conti's declared boxes: the
+        # conti is the truth the checker reads, so an auto-placed balloon must
+        # not live only in the sheet (that is how bad ratios escaped checking).
+        by_ref = {it.get("ref_id"): it for it in draft.get("items", [])
+                  if it.get("label") == "text"}
+        for t in conti.get("texts", []):
+            placed = by_ref.get(t.get("id"))
+            if placed and isinstance(placed.get("bbox"), list):
+                t["bbox"] = placed["bbox"]
+                t["box_source"] = "auto"
         draft_issues = validate.validate_draft(draft, project)
         issues += [i for i in draft_issues if i["code"] not in ("page.panel-count",)]
-        sheet = pages_dir / f"page-{n:03d}.sheet.json"
         if not dry:
+            _write_json(conti_path, conti)
+            sheet = pages_dir / f"page-{n:03d}.sheet.json"
             _write_json(sheet, draft)
-        files.append(_rel(root, sheet))
+            files.append(_rel(root, conti_path))
+            files.append(_rel(root, sheet))
+            done += 1
+            events.emit(root.name, "stage.progress", stage=stage.id, episode=ep,
+                        block=block, index=done, total=len(wanted),
+                        label=f"page {n}", page=n)
+        used_ids.add(template_id)
 
+    # validate the pages this block laid out; a later block's stale shape is
+    # not this run's failure (verify_run checks the whole episode afterwards)
     every = []
-    for conti_path in sorted(pages_dir.glob("page-*.conti.json")):
-        try:
-            every.append(_read_json(conti_path))
-        except Exception:
-            pass
+    for n in wanted:
+        p = pages_dir / f"page-{n:03d}.conti.json"
+        if p.is_file():
+            try:
+                every.append(_read_json(p))
+            except Exception:
+                pass
     issues += validate.validate_episode(every, project)
 
     errs = validate.errors(issues)
     res = {
-        "note": f"cut sheets {'(dry run) ' if dry else ''}for pages {wanted[0]}..{wanted[-1]}"
+        "note": f"layout {'(dry run) ' if dry else ''}for pages {wanted[0]}..{wanted[-1]}"
                 + ("" if not errs else f" · {len(errs)} error(s)"),
         "warnings": [i["message"] for i in validate.warnings(issues)],
         "files": files,
@@ -959,7 +1300,21 @@ def _run_sheets(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
     }
     if dry:
         res["system"] = "결정적 단계(코드 실행)입니다. AI 프롬프트가 없습니다."
-        res["user"] = f"콘티 → 컷 시트 생성\n대상 페이지: {wanted}\n언어 기준: {lang}\n출력: page-NNN.sheet.json"
+        res["user"] = (f"콘티 → 레이아웃/컷 시트\n대상 페이지: {wanted}\n"
+                       f"출력: page-NNN.sheet.json + conti.layout.template_id")
+        return res
+    if errs:
+        raise StageError(
+            "the layout still fails validation: "
+            + _first_error(issues) + _more_errors(issues)
+        )
+
+    if all((pages_dir / f"page-{k:03d}.sheet.json").is_file()
+           for k in range(1, page_total + 1)):
+        gate = root / "episodes" / ep / "layout" / "APPROVED"
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(gate, f"{page_total} pages laid out · {_today()}\n")
+        files.append(_rel(root, gate))
     return res
 
 
@@ -1122,14 +1477,15 @@ def _run_artwork(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
     pages_dir = root / "episodes" / ep / "pages"
     files: list[str] = []
     issues: list[dict] = []
+    done = 0
 
     for n in wanted:
         conti_path = pages_dir / f"page-{n:03d}.conti.json"
         sheet_path = pages_dir / f"page-{n:03d}.sheet.json"
         if not conti_path.is_file():
-            raise StageError(f"missing conti for page {n} — run stage 6 (콘티) first")
+            raise StageError(f"missing conti for page {n} — run stage 5 (콘티) first")
         if not sheet_path.is_file():
-            raise StageError(f"missing cut sheet for page {n} — run stage 7 (컷 시트) first")
+            raise StageError(f"missing layout for page {n} — run stage 7 (레이아웃) first")
         conti = _read_json(conti_path)
         sheet = _read_json(sheet_path)
 
@@ -1203,6 +1559,10 @@ def _run_artwork(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
         art_path = pages_dir / f"page-{n:03d}.art.json"
         _write_json(art_path, data)
         files.append(_rel(root, art_path))
+        done += 1
+        events.emit(root.name, "stage.progress", stage=stage.id, episode=ep,
+                    block=block, index=done, total=len(wanted),
+                    label=f"page {n}", page=n)
 
     return {"note": f"artwork for pages {wanted[0]}..{wanted[-1]}", "files": files, "issues": issues}
 
@@ -1284,12 +1644,13 @@ def _run_prompts(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
     prompts_dir = root / "episodes" / ep / "prompts"
     files: list[str] = []
     issues: list[dict] = []
+    done = 0
 
     for n in wanted:
         sheet_path = pages_dir / f"page-{n:03d}.sheet.json"
         art_path = pages_dir / f"page-{n:03d}.art.json"
         if not sheet_path.is_file():
-            raise StageError(f"missing cut sheet for page {n} — run stage 7 (컷 시트) first")
+            raise StageError(f"missing layout for page {n} — run stage 7 (레이아웃) first")
         if not art_path.is_file():
             raise StageError(f"missing artwork for page {n} — run stage 8 (만화가) first")
         sheet = _read_json(sheet_path)
@@ -1323,6 +1684,10 @@ def _run_prompts(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
             _rel(root, prompts_dir / f"page-{n:03d}.prompt.txt"),
             _rel(root, prompts_dir / f"page-{n:03d}.negative.txt"),
         ]
+        done += 1
+        events.emit(root.name, "stage.progress", stage=stage.id, episode=ep,
+                    block=block, index=done, total=len(wanted),
+                    label=f"page {n}", page=n)
 
     errs = validate.errors(issues)
     res = {
@@ -1645,9 +2010,9 @@ _RUNNERS = {
     "manga-1-source": _run_source,
     "manga-3-bible": _run_bible,
     "manga-4-refsheets": _run_refsheets,
-    "manga-5-plan": _run_plan,
-    "manga-6-conti": _run_conti,
-    "manga-7-sheets": _run_sheets,
+    "manga-5-conti": _run_conti,
+    "manga-6-page-plan": _run_page_plan,
+    "manga-7-layout": _run_layout,
     "manga-8-artwork": _run_artwork,
     "manga-9-prompts": _run_prompts,
     # comic (Type C): a sequence of still frames, no cut splitting
@@ -1676,6 +2041,7 @@ def run(
     stage = registry.BY_ID.get(stage_id)
     if stage is None:
         raise StageError(f"unknown stage {stage_id!r}")
+    stage_id = stage.id
     root = _root(slug)
 
     if stage.scope == "episode" and not ep:
@@ -1725,6 +2091,27 @@ def run(
                 note=result.get("note", ""), dur=round(_time.monotonic() - _t0, 1),
                 actor=actor)
 
+    # The page plan is derived, never authored: every conti write re-derives it
+    # in the same run, so the conti screen always shows the current plan and the
+    # plan gate appears the moment the last page exists. A plan failure belongs
+    # on the conti result, not as a failed conti run.
+    if stage_id == "manga-5-conti" and not dry and ep:
+        plan_stage = registry.BY_ID["manga-6-page-plan"]
+        try:
+            plan_result = _run_page_plan(root, plan_stage, ep, None, False,
+                                         None, None, None, None, block, None)
+            result["derived_page_plan"] = plan_result.get("note", "")
+            for f in plan_result.get("files") or []:
+                if f not in result.setdefault("files", []):
+                    result["files"].append(f)
+            result.setdefault("issues", []).extend(
+                i for i in (plan_result.get("issues") or [])
+                if i.get("level") == "error")
+        except StageError as exc:
+            result.setdefault("issues", []).append(
+                validate.issue("error", "plan.derive-failed",
+                               f"page {block * 4}", str(exc)))
+
     # the write event, after the work, with what actually changed. A retake of
     # one page rewrites one conti and the boxes derived from it; the browser
     # follows those file names to the page being worked on.
@@ -1750,56 +2137,10 @@ def _template_panel_count(template_id: str) -> int | None:
 
 def retemplate_plan(slug: str, ep: str, page: int, template_id: str,
                     actor: str = "ui") -> dict:
-    """Set a plan page's layout template (stage 5). Validates uniqueness and panel count fit."""
-    root = _root(slug)
-    project = _read_json(root / "project.json")
-    plan_path = root / "episodes" / ep / "plan" / "page-story-plan.json"
-    if not plan_path.is_file():
-        raise StageError("no page plan yet — run stage 5 first")
-    plan = _read_json(plan_path)
-    pages = plan.get("pages", [])
-    target = next((p for p in pages if int(p.get("page", 0)) == int(page)), None)
-    if not target:
-        raise StageError(f"page {page} not found in plan")
-
-    # uniqueness in episode
-    for p in pages:
-        if int(p.get("page", 0)) == int(page):
-            continue
-        if p.get("template_suggestion") == template_id:
-            raise StageError(f"layout {template_id} is already used on page {p.get('page')} — one layout per page per episode")
-
-    # template must exist for this project, and match the page's panel target
-    if template_id not in set(_valid_templates(project)):
-        raise StageError(f"unknown or unavailable layout {template_id!r} for this project")
-    n = _template_panel_count(template_id)
-    pt = int(target.get("panel_target", 0) or 0)
-    if n and pt and n != pt:
-        raise StageError(f"layout {template_id} has {n} panels but page {page} targets {pt} panels")
-    split = target.get("split")
-    ptype = next(
-        (m.get("page_type") for m in build.pickable_layouts(project.get("detail_panels", False))
-         if m.get("id") == template_id),
-        None,
-    )
-    if ptype and split and ptype != split:
-        raise StageError(
-            f"layout {template_id} is a {ptype} page layout but page {page} is a {split} page"
-        )
-
-    before = target.get("template_suggestion")
-    target["template_suggestion"] = template_id
-    plan["pages"] = sorted(pages, key=lambda p: int(p.get("page", 0)))
-    issues = validate.validate_plan(plan, project)
-    if validate.errors(issues):
-        target["template_suggestion"] = before
-        raise StageError("plan validation failed after template change: " + _first_error(issues))
-
-    history.snapshot(root, [_rel(root, plan_path)], stage="manga-5-plan",
-                     note=f"template page {page} -> {template_id}", episode=ep,
-                     actor=actor)
-    _write_json(plan_path, plan)
-    return {"ok": True, "page": page, "template_id": template_id, "issues": issues}
+    """Set a page's layout. The layout lives in the conti now (stage 7), so this
+    is the same write as `retemplate` — the plan is derived and never holds a
+    template."""
+    return retemplate(slug, ep, page, {"template_id": template_id}, actor=actor)
 
 
 def retemplate(slug: str, ep: str, page: int, layout: dict,
@@ -1835,7 +2176,7 @@ def retemplate(slug: str, ep: str, page: int, layout: dict,
                 )
 
     conti = _read_json(path)
-    history.snapshot(root, [_rel(root, path)], stage="manga-6-conti",
+    history.snapshot(root, [_rel(root, path)], stage="manga-5-conti",
                      note=f"retemplate page {page}", episode=ep, actor=actor)
     conti.setdefault("layout", {}).update(layout)
 
@@ -1859,9 +2200,9 @@ def retemplate(slug: str, ep: str, page: int, layout: dict,
     # boxes are deterministic, so rebuild them here. The artist's captions were
     # written for the old boxes, so they are left alone and go stale — the prompt
     # stage refuses until the page is drawn again (a model call the user starts).
-    sheet_result = run(slug, "manga-7-sheets", ep=ep, pages=[page])
+    sheet_result = run(slug, "manga-7-layout", ep=ep, pages=[page])
     return {
-        "conti": {"stage": "manga-6-conti", "note": f"page {page} · template {conti['layout'].get('template_id')}",
+        "conti": {"stage": "manga-5-conti", "note": f"page {page} · template {conti['layout'].get('template_id')}",
                   "files": [_rel(root, path)], "issues": issues},
         "sheet": sheet_result,
         "needs_redraw": True,
@@ -1871,17 +2212,35 @@ def retemplate(slug: str, ep: str, page: int, layout: dict,
 # -------------------------------------------------------------- orchestrate
 def _blocks_of(root: Path, ep: str) -> int:
     plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", None)
-    if not plan:
-        return 0
-    total = int(plan.get("page_total", len(plan.get("pages", []))))
-    return max(1, (total + 3) // 4)
+    total = int(plan.get("page_total", len(plan.get("pages", [])))) if plan else 0
+    if not total:
+        project = _read_json(root / "project.json", {})
+        total = int(project.get("episode_pages") or 0)
+    if not total:
+        pages = root / "episodes" / ep / "pages"
+        total = len(list(pages.glob("page-*.conti.json"))) if pages.is_dir() else 0
+    return max(1, (total + 3) // 4) if total else 0
+
+
+def _page_total(root: Path, ep: str, project: dict | None = None) -> int:
+    """The episode's page count: the derived plan when it exists, else the
+    project's episode_pages, else the contis already written."""
+    plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", None)
+    total = int(plan.get("page_total") or 0) if plan else 0
+    if not total:
+        project = project if project is not None else _read_json(root / "project.json", {})
+        total = int(project.get("episode_pages") or 0)
+    if not total:
+        d = root / "episodes" / ep / "pages"
+        total = len(list(d.glob("page-*.conti.json"))) if d.is_dir() else 0
+    return total
 
 
 def _block_done(root: Path, ep: str, stage_id: str, block: int, page_total: int) -> bool:
     pages = block_pages(page_total, block)
-    if stage_id == "manga-6-conti":
+    if stage_id == "manga-5-conti":
         return all((root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json").is_file() for n in pages)
-    if stage_id == "manga-7-sheets":
+    if stage_id == "manga-7-layout":
         return all((root / "episodes" / ep / "pages" / f"page-{n:03d}.sheet.json").is_file() for n in pages)
     if stage_id == "manga-8-artwork":
         return all((root / "episodes" / ep / "pages" / f"page-{n:03d}.art.json").is_file() for n in pages)
@@ -1989,15 +2348,14 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
     files: list[str] = []
     if stage.per_block and ep:
         # scope review files/updated_at to the current 4-page block
-        plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", {"page_total": 0})
-        page_total = int(plan.get("page_total", 0))
+        page_total = _page_total(root, ep, project)
         wanted = block_pages(page_total, block)
-        if stage_id == "manga-6-conti":
+        if stage_id == "manga-5-conti":
             for n in wanted:
                 p = root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json"
                 if p.is_file():
                     files.append(_rel(root, p))
-        elif stage_id == "manga-7-sheets":
+        elif stage_id == "manga-7-layout":
             for n in wanted:
                 p = root / "episodes" / ep / "pages" / f"page-{n:03d}.sheet.json"
                 if p.is_file():
@@ -2036,12 +2394,27 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
         summary["excerpt"] = _read_text(novel)[:600] if novel.is_file() else _read_text(brief)[:600]
     elif stage_id == "manga-4-refsheets":
         pool = _read_json(root / "bible" / "characters.json", {"characters": [], "objects": []})
-        summary["cast"] = [
-            {"id": c["id"], "identifier_label": c.get("identifier_label"),
-             "sheet": (c.get("reference") or {}).get("sheet"),
-             "approved": (c.get("reference") or {}).get("approved")}
-            for c in pool.get("characters", [])
-        ]
+        rows = []
+        for bucket in ("characters", "objects"):
+            for c in pool.get(bucket, []):
+                card_dir = root / "bible" / "characters" / c["id"]
+                prompt_path = card_dir / "sheet.prompt.txt"
+                sheet_text = ""
+                if prompt_path.is_file():
+                    try:
+                        sheet_text = prompt_path.read_text(encoding="utf-8").strip()
+                    except Exception:
+                        sheet_text = ""
+                rows.append({
+                    "id": c["id"], "bucket": bucket,
+                    "name": c.get("name") or {},
+                    "identifier_label": c.get("identifier_label"),
+                    "descriptor": c.get("descriptor"),
+                    "sheet": (c.get("reference") or {}).get("sheet"),
+                    "approved": (c.get("reference") or {}).get("approved"),
+                    "sheet_text": sheet_text,
+                })
+        summary["cast"] = rows
     elif stage_id == "manga-3-bible":
         pool = _read_json(root / "bible" / "characters.json", {"characters": [], "objects": []})
         episode = _read_json(root / "episodes" / ep / "episode.json", {}) if ep else {}
@@ -2052,41 +2425,49 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
              "reference": c.get("reference")}
             for c in pool.get("characters", [])
         ]
-    elif stage_id == "manga-5-plan" and ep:
+    elif stage_id == "manga-6-page-plan" and ep:
         plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", None)
+        contis = []
+        for p in sorted((root / "episodes" / ep / "pages").glob("page-*.conti.json")):
+            try:
+                contis.append(_read_json(p))
+            except Exception:
+                pass
         if plan:
-            issues = validate.validate_plan(plan, project)
+            issues = validate.validate_derived_plan(plan, contis, project)
             summary["page_total"] = plan.get("page_total")
             summary["pages"] = [
                 {"page": p.get("page"), "page_function": p.get("page_function"),
-                 "story_job": p.get("story_job"), "panel_target": p.get("panel_target"),
-                 "template_suggestion": p.get("template_suggestion"),
-                 "split": p.get("split"), "focus": p.get("focus")}
+                 "page_type": p.get("page_type"), "story_job": p.get("story_job"),
+                 "cut_count": p.get("cut_count"), "cut_shapes": p.get("cut_shapes"),
+                 "split": p.get("split"), "focus_cut": p.get("focus_cut"),
+                 "rhythm": p.get("rhythm"), "source_span": p.get("source_span")}
                 for p in plan.get("pages", [])
             ]
-    elif stage_id == "manga-6-conti" and ep:
-        plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", {"page_total": 0})
-        page_total = int(plan.get("page_total", 0))
+    elif stage_id == "manga-5-conti" and ep:
+        page_total = _page_total(root, ep, project)
         contis = []
-        for n in block_pages(page_total, block):
+        for n in range(1, page_total + 1):
             p = root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json"
             if not p.is_file():
                 continue
             conti = _read_json(p)
-            issues += validate.validate_conti(conti, project)
+            issues += validate.validate_conti(conti, project, require_layout=False)
             layout = conti.get("layout") or {}
             contis.append({"page": n, "panels": len(conti.get("panels", [])),
                            "texts": len(conti.get("texts", [])),
+                           "page_type": conti.get("page_type"),
+                           "rhythm": conti.get("rhythm"),
+                           "focus_cut": conti.get("focus_cut"),
                            "template_suggestion": layout.get("template_id"),
                            "split": conti.get("split"),
                            "story_job": conti.get("story_job"),
                            "conti": conti})
         summary["pages"] = contis
-    elif stage_id == "manga-7-sheets" and ep:
-        plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", {"page_total": 0})
-        page_total = int(plan.get("page_total", 0))
+    elif stage_id == "manga-7-layout" and ep:
+        page_total = _page_total(root, ep, project)
         pages = []
-        for n in block_pages(page_total, block):
+        for n in range(1, page_total + 1):
             sheet = root / "episodes" / ep / "pages" / f"page-{n:03d}.sheet.json"
             if not sheet.is_file():
                 continue
@@ -2102,10 +2483,9 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
                           "split": conti.get("split")})
         summary["pages"] = pages
     elif stage_id == "manga-8-artwork" and ep:
-        plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", {"page_total": 0})
-        page_total = int(plan.get("page_total", 0))
+        page_total = _page_total(root, ep, project)
         pages = []
-        for n in block_pages(page_total, block):
+        for n in range(1, page_total + 1):
             art_path = root / "episodes" / ep / "pages" / f"page-{n:03d}.art.json"
             if not art_path.is_file():
                 continue
@@ -2131,10 +2511,9 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
             })
         summary["pages"] = pages
     elif stage_id == "manga-9-prompts" and ep:
-        plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json", {"page_total": 0})
-        page_total = int(plan.get("page_total", 0))
+        page_total = _page_total(root, ep, project)
         pages = []
-        for n in block_pages(page_total, block):
+        for n in range(1, page_total + 1):
             prompt_path = root / "episodes" / ep / "prompts" / f"page-{n:03d}.prompt.txt"
             sheet_path = root / "episodes" / ep / "pages" / f"page-{n:03d}.sheet.json"
             if not prompt_path.is_file():
@@ -2168,7 +2547,7 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
         plan = _read_json(root / "episodes" / ep / "plan" / "comic-plan.json", {"page_total": 0})
         page_total = int(plan.get("page_total", 0))
         rows = []
-        for n in block_pages(page_total, block):
+        for n in range(1, page_total + 1):
             scene_path = root / "episodes" / ep / "pages" / f"page-{n:03d}.scene.json"
             if stage_id == "comic-7-prompts" and not (root / "episodes" / ep / "prompts" / f"page-{n:03d}.prompt.txt").is_file():
                 continue

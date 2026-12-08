@@ -29,6 +29,7 @@ export interface ProjectSummary {
   mode: string;
   canvas: { tier: string; ratio: string };
   reading_direction: string;
+  writing_direction?: string;
   languages: { default: Lang; all: Lang[] };
   art_style: string;
   panels: { min: number; max: number };
@@ -56,6 +57,7 @@ export interface NewProjectIn {
   mode: string;
   languages: { default: Lang; all: Lang[] };
   reading_direction: string;
+  writing_direction?: string;
   canvas: { tier: string; ratio: string };
   art_style: string;
   panels: { min: number; max: number };
@@ -238,6 +240,40 @@ export interface SkillAssetBody {
   content: string;
 }
 
+export interface Figure {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** the shot this body was framed for; a body may overflow its panel */
+  crop?: string;
+  facing?: "left" | "right" | "front";
+  /** 1 = foreground, less = further back */
+  depth?: number;
+}
+
+/** A cut's reading job, read off the conti by the backend. */
+export interface PanelMeta {
+  n: number;
+  bbox: [number, number, number, number];
+  shot?: string | null;
+  angle?: string | null;
+  transition?: string | null;
+  anchor_of?: string | null;
+  characters: string[];
+  dialogue?: string[];
+  beat?: string;
+  bg?: string;
+  object_at?: "top" | "bottom" | "left" | "right" | "center" | "outside";
+  ref_ids?: string[];
+  purposes: string[];
+  eyeline?: { subject?: string; dir?: string };
+  figures: Figure[];
+  /** the cut's own order: a figure id, or "text" for the next text in order */
+  beats?: string[];
+}
+
 export interface PreviewShape {
   id: number;
   kind: "panel" | "text";
@@ -249,10 +285,37 @@ export interface PreviewShape {
   // panel
   tag?: string;
   n?: number;
+  /** the cut's reading job, in words (derived from the conti) */
+  role?: string;
+  /** the conti's background/object slug: the cut always shows something */
+  bg?: string;
+  /** where the object/background sits in the cut when it is the subject;
+      "outside" means keep it out of frame entirely (not shown to the reader) */
+  object_at?: "top" | "bottom" | "left" | "right" | "center" | "outside";
+  /** the cut's referenced entities: characters and objects/props */
+  ref_ids?: string[];
+  /** the conti's planned text order for this cut (text ids) */
+  dialogue?: string[];
+  /** the cut's characters, in the conti's own order */
+  characters?: string[];
+  /** the conti's shot for a panel: insert means the object is the subject */
+  shot?: string;
   // text
-  style?: "balloon" | "rect" | "plain";
+  style?: "balloon" | "rect" | "plain" | "thought";
   text?: string;
   lines?: string[];
+  font?: number;
+  /** the conti's own direction: true = written down the box, false = across */
+  vertical?: boolean;
+  figures?: Figure[];
+  /** the cut's own order: a figure id, or "text" for the next text in order */
+  beats?: string[];
+  /** the conti text this shape was compiled from (for validator overlays) */
+  ref?: string;
+  /** the first balloon of a connected group this one joins */
+  chain?: string;
+  /** the speaker's character id, from the conti text */
+  speaker?: string;
 }
 
 export interface PreviewModel {
@@ -262,12 +325,29 @@ export interface PreviewModel {
   panel_count: number;
   text_count: number;
   shapes: PreviewShape[];
+  /** the page's reading direction, when the caller knows it */
+  reading?: string;
 }
 
 /** The shipped sample page, drawn through the same endpoint a real prompt uses. */
 export async function loadSample(lang: Lang): Promise<PreviewModel> {
   const prompt = await (await fetch(`${import.meta.env.BASE_URL}sample/${lang}.json`)).text();
   return api.preview(prompt, "M", 992, 1408);
+}
+
+export interface VerifyIssue {
+  level: string;
+  code: string;
+  where: string;
+  message: string;
+}
+
+export interface VerifyResult {
+  ok: boolean;
+  error_count: number;
+  warning_count: number;
+  problems?: string[];
+  parts: Record<string, { ok: boolean; issues: VerifyIssue[] }>;
 }
 
 export const api = {
@@ -277,12 +357,20 @@ export const api = {
       body: JSON.stringify({ prompt, tier, width, height }),
     }),
 
+  verifyRun: (slug: string, episode: string) =>
+    req<VerifyResult>(
+      `/api/verify?slug=${encodeURIComponent(slug)}&episode=${encodeURIComponent(episode)}`,
+      { method: "POST" },
+    ),
+
   projects: () => req<ProjectSummary[]>("/api/projects"),
   project: (slug: string) => req<ProjectSummary>(`/api/projects/${slug}`),
   patchProject: (slug: string, patch: object) =>
     req<ProjectSummary>(`/api/projects/${slug}`, { method: "PATCH", body: JSON.stringify(patch) }),
   createProject: (body: NewProjectIn) =>
     req<ProjectSummary>("/api/projects", { method: "POST", body: JSON.stringify(body) }),
+  deleteProject: (slug: string) =>
+    req<{ ok: boolean; deleted: string }>(`/api/projects/${slug}`, { method: "DELETE" }),
 
   wizard: (slug: string) => req<WizardState>(`/api/projects/${slug}/wizard`),
   patchWizard: (slug: string, patch: object) =>
@@ -300,6 +388,15 @@ export const api = {
     req<{ exists: boolean; text: string; approved: boolean; origin?: string | null; kind?: string | null }>(
       `/api/projects/${slug}/episodes/${ep}/source`
     ),
+  assessment: (slug: string, ep: string) =>
+    req<{ exists: boolean; assessment: any }>(
+      `/api/projects/${slug}/episodes/${ep}/assessment`
+    ),
+  runAssessment: (slug: string, ep: string, body: { dry?: boolean; reply?: string; apply?: boolean }) =>
+    req<any>(`/api/projects/${slug}/episodes/${ep}/assessment`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   saveEpisodeSource: (slug: string, ep: string, body: { text: string; mode?: "provided" | "brief"; origin?: string | null }) =>
     req<{ ok: boolean; mode: string; origin: string }>(`/api/projects/${slug}/episodes/${ep}/source`, {
       method: "PUT",
@@ -311,10 +408,13 @@ export const api = {
       lang: string;
       tier: string;
       prompt: string;
+      negative?: string;
       preview: PreviewModel;
       layout: { template_id?: string; size_tier?: string; reading?: string };
       split: "even" | "single";
+      reading?: string;
       panel_count: number;
+      panels?: PanelMeta[];
     }>("/api/derive/page", {
       method: "POST",
       body: JSON.stringify({ slug, episode, page, lang, tier }),
@@ -331,7 +431,7 @@ export const api = {
       `/api/stages?slug=${encodeURIComponent(slug)}` +
         (episode ? `&episode=${encodeURIComponent(episode)}` : "")
     ),
-  runStage: (body: { slug: string; stage: string; episode?: string | null; block?: number; dry?: boolean; episode_pages?: number | null; pages?: number[] }) =>
+  runStage: (body: { slug: string; stage: string; episode?: string | null; block?: number; dry?: boolean; episode_pages?: number | null; pages?: number[]; feedback?: string | null; reply?: string }) =>
     req<StageRun>("/api/stages/run", { method: "POST", body: JSON.stringify(body) }),
 
   stageReview: (slug: string, stage: string, episode?: string | null, block = 1) =>

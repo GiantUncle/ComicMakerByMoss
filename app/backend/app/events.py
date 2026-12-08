@@ -26,7 +26,9 @@ from __future__ import annotations
 import json
 import queue
 import threading
+import time
 from collections import defaultdict
+from pathlib import Path
 from typing import Any, Iterator
 
 # how long a connection waits for an event before sending a comment. Browsers
@@ -82,6 +84,39 @@ def emit(slug: str, kind: str, **fields: Any) -> None:
     if not slug:
         return
     BUS.publish(slug, kind, **fields)
+
+
+def watch_projects(root: Path, interval: float = 1.0) -> None:
+    """Publish a `write` event whenever a project file changes on disk.
+
+    The two writers above only see changes that go through the app. An agent
+    editing a conti with a script writes straight to disk, and the browser
+    still has to follow it: this thread keeps each file's mtime and reports
+    the ones that moved, in the same `write` shape the UI already handles.
+    The first sighting of a file only records it - starting the server must
+    not replay every page as "changed".
+    """
+    seen: dict[str, float] = {}
+    while True:
+        try:
+            for path in root.glob("*/episodes/*/pages/page-*.json"):
+                key = str(path)
+                try:
+                    mtime = path.stat().st_mtime
+                except OSError:
+                    continue
+                if seen.get(key) == mtime:
+                    continue
+                first = key not in seen
+                seen[key] = mtime
+                if first:
+                    continue
+                slug = path.relative_to(root).parts[0]
+                emit(slug, "write", files=[str(path.relative_to(root / slug)).replace("\\", "/")],
+                     actor="disk", note="file changed on disk")
+        except Exception:
+            pass          # a deleted project mid-scan is not a reason to die
+        time.sleep(interval)
 
 
 def stream(slug: str) -> Iterator[str]:

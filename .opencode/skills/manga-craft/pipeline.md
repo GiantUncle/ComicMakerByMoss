@@ -1,11 +1,16 @@
 # Pipeline — the stage router
 
 A story becomes prompts through nine stages: 1 source · 2 project · 3 bible ·
-4 ref sheets · 5 plan · 6 conti (AI: scene · dialogue · narration · SFX in KO/EN/JA)
-→ 7 cut sheets (deterministic: coordinates/sheets) → 8 artwork (AI: the artist
-draws each page in words — captions, background budget, placement, light) →
-9 prompts (deterministic: join captions to boxes and compile).
+4 ref sheets · **5 conti** (AI: splits the source into pages, and authors the cuts,
+shapes, focus, dialogue, narration and SFX in KO/EN/JA) → **6 page plan** (derived
+from the contis: the summary and its checks) → **7 layout** (deterministic: fits
+panels to the conti's focus and shapes) → 8 artwork (AI: the artist draws each
+page in words — captions, background budget, placement, light) → 9 prompts
+(deterministic: join captions to boxes and compile).
 **One invocation runs one stage.**
+The **conti is the author**: it decides the cuts and the story. The page plan is
+never authored — it reads the contis back. The layout is a consequence of the
+conti's shapes, never a shape chosen before the content.
 Each stage reads the artifacts the stage before it left, writes its own, and
 stamps a gate. Following the order is what produces a good prompt set; nothing
 outside a stage's own artifact is that stage's business.
@@ -60,15 +65,16 @@ file.
 | 2 | `manga-2-project` | project | `wizard.json` | `project.json` | — |
 | 3 | `manga-3-bible` | project | source, `project.json` | `bible/characters.json` | `bible/APPROVED` |
 | 4 | `manga-4-refsheets` | project | `bible/APPROVED`, episode cast | `bible/characters/<name-slug>/` | `bible/SHEETS_APPROVED` |
-| 5 | `manga-5-plan` | episode | source, `bible/APPROVED`, `project.json` | `episodes/<ep>/plan/page-story-plan.json` | `episodes/<ep>/plan/APPROVED` |
-| 6 | `manga-6-conti` | episode | plan, cast, `project.json` | `episodes/<ep>/pages/page-NNN.conti.json` | — |
-| 7 | `manga-7-sheets` | episode | contis, `project.json` | `episodes/<ep>/pages/page-NNN.sheet.json` | — |
+| 5 | `manga-5-conti` | episode | source, cast, `project.json` | `episodes/<ep>/pages/page-NNN.conti.json` | `episodes/<ep>/pages/CONTI_APPROVED` |
+| 6 | — (derived, no skill) | episode | contis | `episodes/<ep>/plan/page-story-plan.json` | `episodes/<ep>/plan/APPROVED` |
+| 7 | `manga-7-layout` | episode | contis, plan, `project.json` | `episodes/<ep>/pages/page-NNN.sheet.json` | `episodes/<ep>/layout/APPROVED` |
 | 8 | `manga-8-artwork` | episode | conti, sheet, cast, `project.json` | `episodes/<ep>/pages/page-NNN.art.json` | — |
 | 9 | `manga-9-prompts` | episode | art, sheet, `project.json` | `episodes/<ep>/prompts/` | — |
 
 Stages 2, 3 and 4 run **once per project**. Stage 3 extends the pool for each new
 episode; stage 4 draws only the characters that have no sheet yet. Stages 1, 5–9
-run **once per episode** (6–9 per 4-page block, in order conti → sheets → artwork → prompts).
+run **once per episode** (5, 7, 8, 9 per 4-page block, in order conti → layout →
+artwork → prompts; the page plan at 6 is derived inside each conti run).
 
 Stages 4 and 5 are `manga`-only. `illustration` ends after stage 4; `comic` after
 stage 5 with a single frame.
@@ -153,12 +159,12 @@ then split.
 
 ## 5. Work splitting
 
-Stages 6–9 split by **block of 4 pages**, because stage 5 fixes what each page
-must do. One worker per block, reading `project.json`, `bible/characters.json`,
-its slice of the episode's `page-story-plan.json`, and the matching source span.
-A block worker writes only its own pages. A block flows conti → sheets → artwork
-→ prompts in that order; sheets need the conti, artwork needs the sheet, prompts
-need the artwork.
+Stages 5, 7, 8 and 9 split by **block of 4 pages**. The conti (5) splits the
+story into `episode_pages` pages and writes one block at a time; the layout (7),
+artwork (8) and prompts (9) follow the same block. One worker per block, reading
+`project.json`, `bible/characters.json`, its slice of the contis, and the
+matching source span. A block worker writes only its own pages. The page plan (6)
+is one derived file over every conti, so it runs once.
 
 Stage 8 is the artist and works **one page at a time** — one page is one finished
 drawing, and an artist does not draw four pages in one breath. Stage 9 is code and
@@ -189,7 +195,7 @@ Next: stages 6-9 for ep02 pages 5-8.
 - Panels come from `instantiate_layout.py` and follow grammar R1-R21
   (`comic-planning.md`).
 - Coordinates are converted by the scripts.
-- Dialogue and SFX are authored in all three languages at stage 6 —
+- Dialogue and SFX are authored in all three languages at stage 5 —
   `lines.ko`, `lines.en`, `lines.ja` — written in parallel, not translated.
 - **A person is described, not named.** A name enters a prompt only where the
   name itself is drawn — a name tag, a sign, a title — and then as `name[lang]`.

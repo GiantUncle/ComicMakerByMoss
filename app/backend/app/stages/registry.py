@@ -48,7 +48,8 @@ _STAGE_SHEETS = Stage(
 )
 
 # --------------------------------------------------------------- manga (Type A)
-# Multi-panel manuscript pages. Stages 5/7/8/9 are the cut-splitting machinery.
+# Multi-panel manuscript pages. Conti-first: the conti authors the cuts and the
+# story; the page plan is derived from it, and the layout fits its shape.
 MANGA_STAGES: tuple[Stage, ...] = (
     Stage(
         id="manga-1-source", n=1, scope="episode", mode="model",
@@ -59,24 +60,23 @@ MANGA_STAGES: tuple[Stage, ...] = (
     _STAGE_BIBLE,
     _STAGE_SHEETS,
     Stage(
-        id="manga-5-plan", n=5, scope="episode", mode="model",
-        produces=("episodes/{ep}/plan/page-story-plan.json",),
-        gate="episodes/{ep}/plan/APPROVED",
-        requires=("episodes/{ep}/source/APPROVED", "bible/APPROVED"),
-        craft=("comic-planning.md",),
-    ),
-    Stage(
-        id="manga-6-conti", n=6, scope="episode", mode="model", per_block=True,
+        id="manga-5-conti", n=5, scope="episode", mode="model", per_block=True,
         produces=("episodes/{ep}/pages/page-{block}*.conti.json",),
-        gate=None,
-        requires=("episodes/{ep}/plan/APPROVED", "bible/APPROVED"),
+        gate="episodes/{ep}/pages/CONTI_APPROVED",
+        requires=("episodes/{ep}/source/APPROVED", "bible/APPROVED"),
         craft=("comic-planning.md", "character-consistency.md"),
     ),
     Stage(
-        id="manga-7-sheets", n=7, scope="episode", mode="deterministic", per_block=True,
+        id="manga-6-page-plan", n=6, scope="episode", mode="deterministic",
+        produces=("episodes/{ep}/plan/page-story-plan.json",),
+        gate="episodes/{ep}/plan/APPROVED",
+        requires=("episodes/{ep}/source/APPROVED", "bible/APPROVED"),
+    ),
+    Stage(
+        id="manga-7-layout", n=7, scope="episode", mode="deterministic", per_block=True,
         produces=("episodes/{ep}/pages/page-{block}*.sheet.json",),
-        gate=None,
-        requires=("episodes/{ep}/plan/APPROVED",),
+        gate="episodes/{ep}/layout/APPROVED",
+        requires=("episodes/{ep}/plan/APPROVED", "bible/APPROVED"),
     ),
     Stage(
         id="manga-8-artwork", n=8, scope="episode", mode="model", per_block=True,
@@ -98,6 +98,14 @@ MANGA_STAGES: tuple[Stage, ...] = (
         requires=("episodes/{ep}/plan/APPROVED",),
     ),
 )
+
+# The previous ids are still accepted so a stored project or an older agent call
+# lands on the stage that now owns the work. They are aliases, never listed.
+STAGE_ALIASES: dict[str, str] = {
+    "manga-5-plan": "manga-6-page-plan",
+    "manga-6-conti": "manga-5-conti",
+    "manga-7-sheets": "manga-7-layout",
+}
 
 # --------------------------------------------------------------- comic (Type C)
 # A sequence of pages, each a single still frame with dialogue. There is no cut
@@ -148,6 +156,7 @@ STAGES_BY_MODE: dict[str, tuple[Stage, ...]] = {
 # Every stage, for id lookup (STAGES_BY_MODE is what a mode actually runs).
 STAGES: tuple[Stage, ...] = MANGA_STAGES + (_COMIC_BRIEF, _COMIC_PLAN, _COMIC_SCENE, _COMIC_PROMPTS)
 BY_ID = {s.id: s for s in STAGES}
+BY_ID.update({alias: BY_ID[target] for alias, target in STAGE_ALIASES.items()})
 BY_N = {s.n: s for s in MANGA_STAGES}
 
 
@@ -264,8 +273,11 @@ def stale_pages(root: Path, ep: str, stage_id: str, block: int | None = None) ->
                     out.append(n)
         return out
 
-    if stage_id not in ("manga-6-conti", "manga-7-sheets", "manga-8-artwork", "manga-9-prompts"):
+    if stage_id not in ("manga-5-conti", "manga-6-page-plan", "manga-7-layout",
+                        "manga-8-artwork", "manga-9-prompts"):
         return []
+    source_m = _mtime(root / "episodes" / ep / "source" / "novel.txt")
+    bible_m = _mtime(root / "bible" / "characters.json")
     plan_m = _mtime(root / "episodes" / ep / "plan" / "page-story-plan.json")
     contis = _episode_page_files(root, ep, "conti")
     sheets = _episode_page_files(root, ep, "sheet")
@@ -281,17 +293,16 @@ def stale_pages(root: Path, ep: str, stage_id: str, block: int | None = None) ->
         return any(u is not None and u > out_m for u in up_ms)
 
     # transitive: a page whose upstream page is stale stays stale even if it
-    # was rebuilt from a stale upstream after the plan change.
+    # was rebuilt from a stale upstream after the source changed.
     def conti_stale_for(n: int) -> bool:
         p = contis.get(n)
-        return p is not None and older(_mtime(p), [plan_m])
+        return p is not None and older(_mtime(p), [source_m, bible_m])
 
     def sheet_stale_for(n: int) -> bool:
         p = sheets.get(n)
         if p is None:
             return False
-        up = [plan_m, _mtime(contis[n]) if n in contis else None]
-        return older(_mtime(p), up) or conti_stale_for(n)
+        return older(_mtime(p), [plan_m]) or conti_stale_for(n)
 
     def art_stale_for(n: int) -> bool:
         p = arts.get(n)
@@ -300,11 +311,16 @@ def stale_pages(root: Path, ep: str, stage_id: str, block: int | None = None) ->
         return older(_mtime(p), [plan_m]) or conti_stale_for(n) or sheet_stale_for(n)
 
     out: list[int] = []
-    if stage_id == "manga-6-conti":
+    if stage_id == "manga-5-conti":
         for n, p in sorted(contis.items()):
-            if in_block(n) and older(_mtime(p), [plan_m]):
+            if in_block(n) and older(_mtime(p), [source_m, bible_m]):
                 out.append(n)
-    elif stage_id == "manga-7-sheets":
+    elif stage_id == "manga-6-page-plan":
+        # one file derived from every conti: any newer conti marks it stale
+        newest = max((_mtime(p) or 0.0 for p in contis.values()), default=0.0)
+        if plan_m is not None and newest > plan_m:
+            out = sorted(contis)
+    elif stage_id == "manga-7-layout":
         for n in sorted(sheets):
             if in_block(n) and sheet_stale_for(n):
                 out.append(n)

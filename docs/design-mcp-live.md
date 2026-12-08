@@ -9,7 +9,7 @@
 | P1 MCP 마운트 + 49개 operation_id | ✅ | `/mcp` 스트리밍 HTTP. `tools/mcp_smoke.py` — initialize·tools/list 47개·tools/call 2건 통과 |
 | P2 actor + (slug,episode) 락 | ✅ | `tools/mcp_actor_lease_check.py` — MCP로 쓴 변경의 히스토리에 `actor="mcp:probe"` 기록, 미전송 시 `ui`, 락 보유 중 두 번째 쓰기 409 + 보유자 명시 |
 | P3 SSE 이벤트 버스 | ✅ | `tools/sse_check.py` — 열어둔 SSE 연결로 외부에서 만든 변경(write)이 도착. `GET /api/projects/{slug}/events` |
-| P4 프론트 구독·자동 이동·피드 | ✅ | `lib/live.ts` 훅 + `AgentFeed` 스트립. 실제 브라우저 E2E: 외부에서 5p 리테이크 → 피드에 `orca-check · 6단계 · 5p` 찍히고 **페이지가 7p→5p로 자동 이동**, 작업 중에는 "orca-check가 manga-6-conti 작업 중 · 36초" |
+| P4 프론트 구독·자동 이동·피드 | ✅ | `lib/live.ts` 훅 + `AgentFeed` 스트립. 실제 브라우저 E2E: 외부에서 5p 리테이크 → 피드에 `orca-check · 6단계 · 5p` 찍히고 **페이지가 7p→5p로 자동 이동**, 작업 중에는 "orca-check가 manga-5-conti 작업 중 · 36초" |
 | P4 프론트 구독·자동 이동·피드 | 대기 | |
 | P5 comic_validate · Resources · Prompts | ✅ | `POST /api/verify`(두 검증 스크립트를 한 호출로) + `GET /api/stages/contract`(스킬 전문·산출물·루틴). `tools/mcp_p5_check.py` — 1017 에피소드 0/0 |
 | P6 오르카 E2E | ✅ | MCP로 시드·오케스트레이션·검증까지 전 구간. 오르카 브라우저 탭으로 UI 로드 확인 (§E2E 기록) |
@@ -25,7 +25,7 @@
 - MCP 한 세션 안에서 프로젝트 생성 -> 원문 저장 -> 1~6단계 오케스트레이션 -> 검증 호출까지
   전 구간이 끝에서 끝으로 동작한다.
 - 5단계에서 모델 출력이 검증에 걸려 파이프라인이 **의도된 대로 오류를 내며 중단**됐다
-  (`stopped_at=manga-5-plan`). 에이전트가 막지 않고 검증기가 막은 경우다 - 이것이 설계된 동작이며,
+  (`stopped_at=manga-6-page-plan`). 에이전트가 막지 않고 검증기가 막은 경우다 - 이것이 설계된 동작이며,
   실패 원인이 사람에게 전달되는 것까지 확인됐다.
 
 막힌 것 (환경 문제, 설계와 무관)
@@ -184,10 +184,10 @@ stage.start  → llm.call(선택) → write... → validate... → stage.end
 ```
 
 ```json
-{"t":"stage.start","stage":"manga-6-conti","episode":"ep01","block":2,"actor":"mcp:opus"}
-{"t":"write","stage":"manga-6-conti","page":3,"files":["conti/page-003.json"],"note":"컷 시트 재작성","sid":"20261205-143000","actor":"mcp:opus"}
-{"t":"validate","stage":"manga-6-conti","ok":false,"errors":2,"warnings":1,"actor":"mcp:opus"}
-{"t":"stage.end","stage":"manga-6-conti","ok":true,"dur":41.2,"actor":"mcp:opus"}
+{"t":"stage.start","stage":"manga-5-conti","episode":"ep01","block":2,"actor":"mcp:opus"}
+{"t":"write","stage":"manga-5-conti","page":3,"files":["conti/page-003.json"],"note":"컷 시트 재작성","sid":"20261205-143000","actor":"mcp:opus"}
+{"t":"validate","stage":"manga-5-conti","ok":false,"errors":2,"warnings":1,"actor":"mcp:opus"}
+{"t":"stage.end","stage":"manga-5-conti","ok":true,"dur":41.2,"actor":"mcp:opus"}
 ```
 
 엔드포인트: `GET /api/projects/{slug}/events` — `StreamingResponse(text/event-stream)`.

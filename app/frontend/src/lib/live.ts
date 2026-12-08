@@ -19,7 +19,7 @@ import { apiBase } from "../api";
  */
 
 export type LiveEvent = {
-  t: "write" | "stage.start" | "stage.end";
+  t: "write" | "stage.start" | "stage.end" | "stage.progress";
   stage?: string;
   note?: string;
   episode?: string | null;
@@ -31,9 +31,24 @@ export type LiveEvent = {
   dry?: boolean;
   ok?: boolean;
   dur?: number;
+  index?: number;
+  total?: number;
+  label?: string;
+  page?: number;
 };
 
 export type Working = { actor: string; stage: string; since: number; episode?: string | null } | null;
+
+export type Progress = {
+  stage: string;
+  episode?: string | null;
+  block?: number;
+  index: number;
+  total: number;
+  label: string;
+  page?: number;
+  at: number;
+} | null;
 
 /** The pages a change touched, read from the file paths it wrote. */
 export function pagesOf(ev: LiveEvent): number[] {
@@ -74,6 +89,7 @@ export function useLiveFeed(
 ) {
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [working, setWorking] = useState<Working>(null);
+  const [progress, setProgress] = useState<Progress>(null);
   const [connected, setConnected] = useState(false);
   // handlers change identity on every render in some screens; the stream must
   // not be torn down and rebuilt for that
@@ -84,6 +100,7 @@ export function useLiveFeed(
     if (!slug) {
       setEvents([]);
       setWorking(null);
+      setProgress(null);
       setConnected(false);
       return;
     }
@@ -113,8 +130,21 @@ export function useLiveFeed(
         setEvents((prev) => [ev, ...prev].slice(0, MAX_EVENTS));
         if (ev.t === "stage.start") {
           setWorking({ actor: ev.actor ?? "?", stage: ev.stage ?? "?", since: Date.now(), episode: ev.episode });
+          setProgress(null);
         } else if (ev.t === "stage.end") {
           setWorking(null);
+          setProgress(null);
+        } else if (ev.t === "stage.progress") {
+          setProgress({
+            stage: ev.stage ?? "?",
+            episode: ev.episode,
+            block: ev.block,
+            index: Number(ev.index ?? 0),
+            total: Number(ev.total ?? 0),
+            label: ev.label ?? "",
+            page: ev.page,
+            at: Date.now(),
+          });
         }
         if (ev.t === "write") cb.current?.onWrite?.(ev);
         cb.current?.onChange?.(ev);
@@ -129,5 +159,5 @@ export function useLiveFeed(
     };
   }, [slug]);
 
-  return { events, working, connected, pageOf };
+  return { events, working, progress, connected, pageOf };
 }

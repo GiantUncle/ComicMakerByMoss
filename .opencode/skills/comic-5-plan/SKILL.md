@@ -1,9 +1,9 @@
 ---
 name: Comic 5 Plan
-description: Stage 5 of the comic pipeline, run once per episode. Turns the approved brief into a storyboard spec at episodes/<ep>/plan/comic-plan.json — the one place, the through-line, and per still frame the camera, who is in frame, the state carried in, the single change, the dialogue intent and any sound. No panels, layouts or templates. Stamps the plan gate.
+description: Run once per episode. Turns the approved brief into a storyboard spec at episodes/<ep>/plan/comic-plan.json — the one place, the through-line, and per still frame the camera, who is in frame, the state carried in, the single change, the dialogue intent and any sound. No panels, layouts or templates. Stamps the plan gate.
 ---
 
-# Stage 5 — Plan (the storyboard spec)
+# Plan (the storyboard spec)
 
 This is **not** the manga plan. A comic page is one still frame, so there are no
 panels, no template, no split. This stage writes a **spec** every page is built
@@ -33,8 +33,15 @@ another artist could draw it and get the same page.
 
   // one place, fixed for the whole comic
   "setting": "a subway car interior at night — the silver pole left of centre, the blue seats, the lit route map above the far doors",
-  // the place's colour and light, in one clause — named hues, not "warm"
-  "look": "cool clinical teal and fluorescent white under even overhead light",
+  // the place's colour and light plus the skin rendering, in one clause — named
+  // hues, not "warm" (reference: `warm peach skin and deep navy-blue palette
+  // with soft bright indoor daylight, smooth creamy skin tones`)
+  "look": "cool clinical teal and fluorescent white under even overhead light, smooth matte skin",
+  // short scene/wardrobe tags that close the style line, comma-separated, the
+  // way the reference does (`school uniform, sailor collar, hair bun,
+  // traditional Japanese inn, ryokan, luggage, uncensored`) — the wardrobe worn
+  // in every frame plus the place, 4 to 8 tags; no counts (added for you)
+  "tags": "navy wool coat, ribbed turtleneck, subway car, silver handrail, lit route map",
   // the through-line: the running situation and the emotional arc, frame to frame
   "through_line": "she drops an earbud; he stoops and returns it; a small thank-you; he steps off and she watches him go",
 
@@ -61,10 +68,11 @@ another artist could draw it and get the same page.
 
 ## Rules
 
-- **One place.** `setting` fixes it once; `look` fixes its colour and light for
-  the whole comic (named hues, one clause). Every frame keeps the same seats,
-  pole, props, palette and light. `camera` holds roughly still — a small change,
-  not a new angle (`twitter-comic.md` §2).
+- **One place.** `setting` fixes it once; `look` fixes its colour, light and
+  skin rendering for the whole comic (named hues, one clause), and `tags` names
+  the wardrobe and place the caption closes with. Every frame keeps the same
+  seats, pole, props, palette and light. `camera` holds roughly still — a small
+  change, not a new angle (`twitter-comic.md` §2).
 - **`in_frame` is every figure drawn on the page**, each with where they are. A
   voice off-frame is not in frame.
 - **`state_in` is what continues from the previous frame** (the mood, the body,
@@ -77,11 +85,10 @@ another artist could draw it and get the same page.
 
 ## Done when
 
-- `comic-plan.json` parses; `page_total` is a multiple of 4; `setting` and
-  `through_line` are present; one page per frame with `camera`, `in_frame`,
-  `state_in`, `moment` (and, from page 2, `change`).
+- `comic-plan.json` parses; `page_total` is a multiple of 4; `setting`,
+  `through_line`, `look` and `tags` are present; one page per frame with
+  `camera`, `in_frame`, `state_in`, `moment` (and, from page 2, `change`).
 
 ## Hand over
 
-Say the storyboard spec is written. **Stage 6 (`comic-6-scene`)** draws each
-frame from it.
+Say the storyboard spec is written.

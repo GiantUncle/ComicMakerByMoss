@@ -23,10 +23,22 @@ def _to_abs(box: list[float], width: int, height: int) -> tuple[float, float, fl
 
 
 def _text_style(caption: str) -> str:
+    """The carrier, read from the caption by role - not by the first keyword.
+
+    A narration caption ends '...no balloon tail', so a plain substring test
+    for 'balloon' used to draw it as one. Role words win, and a negated
+    'no balloon' is not a balloon.
+    """
     c = caption.lower()
+    if "thought" in c or "cloud-shaped" in c:
+        return "thought"
+    if "sound effect" in c or "sfx" in c or "signage" in c or "halo" in c:
+        return "plain"
+    if "narration" in c or "caption" in c:
+        return "rect"
     if "balloon" in c or "bubble" in c:
         return "balloon"
-    if "box" in c or "rect" in c:
+    if "rectangular" in c or "box" in c:
         return "rect"
     return "plain"          # sound effect, floating line, inscription
 
@@ -54,6 +66,7 @@ def build(prompt: dict[str, Any], width: int, height: int) -> dict[str, Any]:
                 "style": _text_style(item.get("caption", "")),
                 "text": item.get("text", ""),
                 "lines": _wrap(item.get("text", "")),
+                "chain": item.get("chain"),
             })
         else:
             panels += 1
@@ -77,3 +90,90 @@ def build(prompt: dict[str, Any], width: int, height: int) -> dict[str, Any]:
 def _wrap(text: str, per_line: int = 14) -> list[str]:
     """Split on real newlines; leave long lines to the renderer to shrink."""
     return [line for line in text.split("\n")] if text else []
+
+
+# --------------------------------------------------------- panel meta
+# The "grammar" of a page, from the panel-construction literature (Natsume
+# Fusanosuke's three functions of koma; the establish -> punch-in rule; the
+# misegoma/hikigoma pair). Each tag is a *reading job* the cut does, derived
+# from what the conti already records - never invented.
+
+def _purposes(panel: dict, has_text: bool, is_largest: bool, is_last: bool) -> list[str]:
+    """What the cut DOES, not what it contains.
+
+    Having a balloon is a fact about a cut, not a role: a cut with dialogue
+    is simply a cut that has dialogue. The roles here are the reading jobs -
+    the thing the picture shows and what the reader must do with it.
+    """
+    tags: list[str] = []
+    shot = str(panel.get("shot", ""))
+    if is_largest:
+        tags.append("focus")          # 見せゴマ: the page's dominant cut
+    if shot in ("wide", "full") and panel.get("bg"):
+        tags.append("establish")      # where are we
+    if shot in ("close", "extreme_close", "medium_close"):
+        tags.append("reaction")       # a face, a feeling
+    if shot == "insert":
+        tags.append("insert")         # a detail that carries the beat
+    if panel.get("transition") in ("action", "impact"):
+        tags.append("action")
+    if is_last:
+        tags.append("hook")           # 引き: the page-turn question
+    return tags
+
+
+def _figure_boxes(cut: dict, box: list[float]) -> list[dict]:
+    """Who stands where in the cut - from the cut's own shot and eyeline.
+
+    Left to right is decided by where the subject looks (looking room), how
+    much body is in frame by the shot. The body may overflow the panel: the
+    panel crops it, which is what makes a close-up a close-up.
+    """
+    from ..stages import compose
+
+    return compose.figure_slots(cut, box)
+
+
+def panel_meta(model: dict[str, Any], conti: dict[str, Any]) -> list[dict[str, Any]]:
+    """Pair the drawn panel boxes with the conti's cuts, cut by cut."""
+    shapes = [s for s in model.get("shapes", []) if s.get("kind") == "panel"]
+    by_n = {int(p.get("n", 0)): p for p in conti.get("panels", [])}
+    canvas_area = float(model.get("width", 1) * model.get("height", 1)) or 1.0
+    areas = [s["w"] * s["h"] for s in shapes]
+    # a panel covering most of the page is the inset background frame, not a
+    # 見せゴマ: the reader's eye rests on the floating cuts inside it
+    background = [a / canvas_area >= 0.8 for a in areas]
+    candidates = [i for i in range(len(shapes)) if not background[i]]
+    largest = max(candidates, key=lambda i: areas[i]) if candidates else -1
+
+    out: list[dict[str, Any]] = []
+    for i, shape in enumerate(shapes):
+        n = int(shape.get("n", i + 1))
+        cut = by_n.get(n, {})
+        chars = [str(c) for c in cut.get("characters", []) if isinstance(c, str)]
+        has_text = bool(cut.get("dialogue"))
+        tags = _purposes(cut, has_text, i == largest, i == len(shapes) - 1)
+        if background[i]:
+            tags.insert(0, "background")
+        bbox = [shape["x"], shape["y"], shape["x"] + shape["w"], shape["y"] + shape["h"]]
+        out.append({
+            "n": n,
+            "bbox": bbox,
+            "shot": cut.get("shot"),
+            "angle": cut.get("angle"),
+            "transition": cut.get("transition"),
+            "anchor_of": cut.get("anchor_of"),
+            "characters": chars,
+            "dialogue": [str(x) for x in cut.get("dialogue") or [] if isinstance(x, str)],
+            "ref_ids": [str(r) for r in cut.get("ref_ids") or [] if isinstance(r, str)],
+            "beat": cut.get("beat", ""),
+            "bg": cut.get("bg", ""),
+            "object_at": cut.get("object_at", ""),
+            "purposes": tags,
+            "eyeline": cut.get("eyeline") or {},
+            "figures": _figure_boxes(cut, bbox),
+            # the cut's own order of what the reader meets: a figure id, or
+            # "text" for the next lettering item in its stored order
+            "beats": [str(b) for b in cut.get("beats") or [] if isinstance(b, str)],
+        })
+    return out

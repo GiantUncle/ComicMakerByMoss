@@ -4,10 +4,9 @@ import { TIERS } from "../lib/canvas";
 /**
  * Pick a layout by looking at it.
  *
- * The library is 179 panel arrangements. Reading their names decides nothing,
- * so each one is drawn from its own boxes — the same boxes the page will be
- * built with. A page is one of two things, and the drawing shows which: an even
- * run of panels, or one panel carrying the rest.
+ * The catalog is the 79 source main layouts plus our extensions. Each cell is
+ * drawn from its own polygons/boxes — no stored preview images — so the same
+ * data the page is built with is what the picker shows.
  */
 
 export interface LayoutBox {
@@ -22,27 +21,51 @@ export interface LayoutItem {
   id: string;
   name: string;
   nameEn: string;
+  nameJa?: string;
   panels: number;
   detail: boolean;
   pageType: string;
   boxes: LayoutBox[];
+  polygons?: number[][][];
+  origin?: string;
+  frequency?: string;
+  usage?: string[];
+  diagonal?: boolean;
+  family?: string;
+  focus?: { n: number; share: number; position?: string };
 }
 
 let _layouts: Promise<LayoutItem[]> | null = null;
 
-/** Load the full layout library (cached). */
+/** Load the managed catalog plus any legacy layouts still referenced by plans. */
 export async function loadLayoutLibrary(): Promise<LayoutItem[]> {
   if (!_layouts) {
-    _layouts = fetch(`${import.meta.env.BASE_URL}layouts.json`).then(
-      (r) => r.json() as Promise<LayoutItem[]>,
-    );
+    const base = import.meta.env.BASE_URL;
+    _layouts = Promise.all([
+      fetch(`${base}layout-catalog.json`)
+        .then((r) => (r.ok ? r.json() : []))
+        .catch(() => []),
+      fetch(`${base}layouts.json`)
+        .then((r) => r.json())
+        .catch(() => []),
+    ]).then(([catalog, legacy]) => {
+      const map = new Map<string, LayoutItem>();
+      for (const x of legacy as LayoutItem[]) map.set(x.id, x);
+      for (const x of catalog as LayoutItem[]) map.set(x.id, x);
+      return [...map.values()];
+    });
   }
   return _layouts;
 }
 
 async function loadPickableLibrary(): Promise<LayoutItem[]> {
   const rows = await loadLayoutLibrary();
-  return rows.filter((x) => !x.detail);
+  return rows
+    .filter((x) => x.origin)
+    .sort((a, b) => {
+      const main = (a.origin === "source" ? 0 : 1) - (b.origin === "source" ? 0 : 1);
+      return main || a.panels - b.panels || a.id.localeCompare(b.id);
+    });
 }
 
 export default function LayoutPicker({
@@ -59,12 +82,16 @@ export default function LayoutPicker({
 }) {
   const [rows, setRows] = useState<LayoutItem[]>([]);
   const [pg, setPg] = useState(0);
+  const [extensions, setExtensions] = useState(false);
 
   useEffect(() => {
     loadPickableLibrary().then(setRows).catch(() => setRows([]));
   }, []);
 
-  const fits = (r: LayoutItem) => r.panels === panels && r.pageType === split;
+  const fits = (r: LayoutItem) =>
+    r.panels === panels &&
+    r.pageType === split &&
+    (extensions || r.origin === "source");
   const shown = rows.filter(fits);
   const PER = 12;
   const pages = Math.max(1, Math.ceil(shown.length / PER));
@@ -74,8 +101,8 @@ export default function LayoutPicker({
   if (shown.length === 0) {
     return (
       <p className="muted" style={{ fontSize: "var(--text-sm)", margin: 0 }}>
-        컷 {panels}개 · {split === "even" ? "순서" : "한 주제"} 조건의 배치가 없습니다. 컷 수를
-        바꾸면 다른 배치가 나옵니다.
+        컷 {panels}개 · {split === "even" ? "순서" : "한 주제"} 조건의 배치가 없습니다.
+        컷 수를 바꾸거나 {extensions ? "" : "확장 풀을 켜"} 보세요.
       </p>
     );
   }
@@ -90,6 +117,17 @@ export default function LayoutPicker({
           · 컷 {panels}개 · 총 {shown.length}종
         </span>
         <div className="row" style={{ gap: "var(--s-2)" }}>
+          <button
+            className="btn"
+            style={{ minHeight: 30 }}
+            aria-pressed={extensions}
+            onClick={() => {
+              setExtensions(!extensions);
+              setPg(0);
+            }}
+          >
+            {extensions ? "확장 숨김" : "확장 포함"}
+          </button>
           <button className="btn" style={{ minHeight: 30 }} onClick={() => setPg(Math.max(0, page - 1))} disabled={page <= 0}>
             ◀
           </button>
@@ -108,9 +146,10 @@ export default function LayoutPicker({
             key={r.id}
             className="layout-cell"
             aria-pressed={value === r.id}
+            title={`${r.id} · ${r.frequency ?? ""}${r.origin === "extension" ? " · 확장" : ""}`}
             onClick={() => onPick(r.id)}
           >
-            <Thumb boxes={r.boxes} />
+            <Thumb boxes={r.boxes} polygons={r.polygons} />
             <span className="layout-name">{r.id}</span>
           </button>
         ))}
@@ -119,38 +158,53 @@ export default function LayoutPicker({
   );
 }
 
-/** The page as boxes, in reading order, on a right-to-left page. */
-export function Thumb({ boxes }: { boxes: LayoutBox[] }) {
-  const PAD = 6;
-  const w = 100 - PAD * 2;
-  const h = 120 - PAD * 2;
+/** The page as polygons (or boxes) in reading order. */
+export function Thumb({ boxes, polygons }: { boxes: LayoutBox[]; polygons?: number[][][] }) {
+  const W = 1000;
+  const H = 1500;
   return (
-    <svg viewBox={`0 0 100 120`} width="100%" style={{ display: "block" }} role="img">
-      <rect x={0} y={0} width={100} height={120} fill="var(--panel-preview-bg)" rx={2} />
-      {boxes.map((b) => (
-        <g key={b.n}>
-          <rect
-            x={PAD + b.x * w}
-            y={PAD + b.y * h}
-            width={b.w * w}
-            height={b.h * h}
-            fill="var(--surface-2)"
-            stroke={b.n === 1 ? "var(--primary)" : "var(--panel-preview-line)"}
-            strokeWidth={b.n === 1 ? 2.5 : 2}
-          />
-          <text
-            x={PAD + (b.x + b.w / 2) * w}
-            y={PAD + (b.y + b.h / 2) * h + 5}
-            fontSize={14}
-            fontWeight={700}
-            textAnchor="middle"
-            fill="var(--fg)"
-            style={{ pointerEvents: "none" }}
-          >
-            {b.n}
-          </text>
-        </g>
-      ))}
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: "block" }} role="img">
+      <rect x={0} y={0} width={W} height={H} fill="var(--panel-preview-bg)" rx={8} />
+      {boxes.map((b, i) => {
+        const poly = polygons?.[i];
+        const points = poly && poly.length >= 3
+          ? poly.map(([x, y]) => `${x},${y}`).join(" ")
+          : null;
+        const first = b.n === 1;
+        return (
+          <g key={b.n}>
+            {points ? (
+              <polygon
+                points={points}
+                fill="var(--surface-2)"
+                stroke={first ? "var(--primary)" : "var(--panel-preview-line)"}
+                strokeWidth={first ? 8 : 6}
+              />
+            ) : (
+              <rect
+                x={b.x * W}
+                y={b.y * H}
+                width={b.w * W}
+                height={b.h * H}
+                fill="var(--surface-2)"
+                stroke={first ? "var(--primary)" : "var(--panel-preview-line)"}
+                strokeWidth={first ? 8 : 6}
+              />
+            )}
+            <text
+              x={(b.x + b.w / 2) * W}
+              y={(b.y + b.h / 2) * H + 24}
+              fontSize={64}
+              fontWeight={700}
+              textAnchor="middle"
+              fill="var(--fg)"
+              style={{ pointerEvents: "none" }}
+            >
+              {b.n}
+            </text>
+          </g>
+        );
+      })}
     </svg>
   );
 }

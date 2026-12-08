@@ -27,17 +27,60 @@ LABELS = ("object", "character", "text", "panel", "subject")
 DRAWN = ("object", "character", "panel", "subject")
 DRAFT_ITEM_FIELDS = {
     "label", "caption", "bbox", "text", "tags", "palette",
-    "note", "identity", "salience", "colors", "ref_id",
+    "note", "identity", "salience", "colors", "ref_id", "chain",
 }
-PROMPT_ITEM_FIELDS = {"label", "caption", "bbox", "text", "tags", "palette"}
+PROMPT_ITEM_FIELDS = {"label", "caption", "bbox", "text", "tags", "palette", "chain"}
 KINDS = ("dialogue", "narration", "sfx", "thought", "sign", "title")
 STRATEGIES = ("routine", "thought", "character", "space", "pair", "ensemble")
 BUBBLES = ("round", "jagged", "rect", "oval", "none", "solid")
+# conti-first: page-level intent and cut shape are declared by the conti author,
+# and the layout must satisfy them.
+PAGE_TYPES = (
+    "character_intro", "dialogue", "debate", "montage", "process",
+    "reaction", "reveal", "action", "transition",
+)
+RHYTHMS = ("varied", "repeat")
+SHAPES = ("tall", "wide", "square", "close", "any")
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 STYLE_WORDS = (
     "gouache", "watercolor", "watercolour", "lineart", "line art", "painterly",
     "3d render", "cgi", "photograph", "cel shading", "brushwork",
 )
+
+# How each lettering role must be named in a caption. The preview and the model
+# both read the caption to tell a balloon from a narration box, so a narration
+# called a balloon is drawn as one (that is exactly what used to happen).
+CARRIER_WORDS: dict[str, tuple[str, ...]] = {
+    "narration": ("narration", "caption", "rectangular box"),
+    "dialogue": ("dialogue", "balloon", "bubble"),
+    "thought": ("thought", "cloud"),
+    "sfx": ("sound effect", "sound-effect", "sfx", "lettering"),
+    "sign": ("sign", "signage", "lettering"),
+    "title": ("title",),
+}
+
+
+def restates_line(caption: str, line: str) -> bool:
+    """Does the caption quote a real run of the lettering?
+
+    A shared common word is not a quotation: an English line "with" sits in
+    "a box with a thin outline" but says nothing about the lettering. A run is
+    quoted when it is a CJK phrase of at least five glyphs, or a Latin phrase
+    of at least three words (or one long word). That keeps the rule about
+    copied words and not about spelling.
+    """
+    s = str(line).strip()
+    if not s:
+        return False
+    low = caption.lower()
+    if re.search(r"[\u3000-\u9fff\uac00-\ud7af]", s):
+        return len(s) >= 5 and s in caption
+    words = s.split()
+    if len(words) >= 3:
+        return " ".join(words) in low
+    if len(words) == 2:
+        return len(s) >= 8 and s.lower() in low
+    return len(s) >= 12 and s.lower() in low
 
 # An overlap smaller than this is treated as boxes merely touching.
 OVERLAP_ABS = 400.0
@@ -152,16 +195,28 @@ def _check_items(
             continue
 
         if label == "text":
+            tw = str(item.get("ref_id") or where)
             body = item.get("text")
             if not isinstance(body, str) or not body.strip():
-                out.append(issue("error", "item.text-empty", where, "a text item needs lettering"))
+                out.append(issue("error", "item.text-empty", tw, "a text item needs lettering"))
             else:
                 x1, y1, x2, y2 = item["bbox"]
                 vertical = (y2 - y1) > (x2 - x1) * 1.15
-                font = cl.implied_font_size(x2 - x1, y2 - y1, body, vertical)
+                bw, bh = float(x2 - x1), float(y2 - y1)
+                font = cl.implied_font_size(bw, bh, body, vertical)
                 if font < min_font:
-                    out.append(issue("warning", "item.text-too-small", where,
-                                     f"lettering renders at ~{font:.0f}px (need >= {min_font:.0f}px)"))
+                    out.append(issue("error", "item.text-too-small", tw,
+                                     f"lettering renders at ~{font:.0f}px (need >= {min_font:.0f}px) — "
+                                     "enlarge this balloon or split the text into two boxes"))
+                is_balloon = bool(re.search(r"balloon|bubble|cloud", cap_text, re.IGNORECASE))
+                if is_balloon and bw > 0 and bh > 0:
+                    ratio = (bh / bw) if vertical else (bw / bh)
+                    if ratio > 5.0:
+                        out.append(issue(
+                            "error", "text.bad-aspect", tw,
+                            f"the balloon is {ratio:.1f}:1 "
+                            f"({'tall' if vertical else 'wide'}) — a balloon may not be "
+                            "more than 5:1; wrap the line or split it into connected balloons"))
 
     # the rule: panel boxes never overlap each other
     panels = [(i, it) for i, it in enumerate(items)
@@ -185,6 +240,79 @@ def _check_items(
                 out.append(issue("error", "panels.overlap", f"items[{ia}]∩items[{ib}]",
                                  f"panel boxes overlap by {pct:.0f}% — コマ must never overlap. "
                                  "The only legal overlap is an inset, one panel inside another"))
+
+    # ---- lettering: one panel per box, never on another box, never on a face
+    lettering = [(i, it) for i, it in enumerate(items)
+                 if isinstance(it, dict) and it.get("label") == "text"
+                 and isinstance(it.get("bbox"), list)]
+    for a in range(len(lettering)):
+        for b in range(a + 1, len(lettering)):
+            ia, ta = lettering[a]
+            ib, tb = lettering[b]
+            if _overlaps_matter(ta["bbox"], tb["bbox"]):
+                pct = _overlap(ta["bbox"], tb["bbox"]) / max(
+                    1.0, min(_area(ta["bbox"]), _area(tb["bbox"]))) * 100
+                out.append(issue("error", "texts.overlap", f"items[{ia}]∩items[{ib}]",
+                                 f"text boxes overlap by {pct:.0f}% — lettering must not sit on lettering"))
+    # A carrier is not required to stay inside one cut: a balloon that spills
+    # a little past the cut border, or sits in the gutter between cuts, is
+    # ordinary manga lettering. Only leaving the page canvas is an error, and
+    # that is checked by `_check_bbox` above.
+
+    # two boxes in one cut sharing a column read as one stack; spread them.
+    # The tightest containing panel is the cut: an inset sits inside the
+    # background frame too, and the frame is not where the lettering lives.
+    def holder_of(box: list) -> int | None:
+        inside = [(j, p) for j, p in panels if _is_inset(box, p["bbox"])]
+        if not inside:
+            return None
+        return min(inside, key=lambda jp: _area(jp[1]["bbox"]))[0]
+
+    by_panel: dict[int, list[tuple[int, list]]] = {}
+    for i, t in lettering:
+        holder = holder_of(t["bbox"])
+        if holder is not None:
+            by_panel.setdefault(holder, []).append((i, t["bbox"]))
+    for holder, group in by_panel.items():
+        pw = next((p["bbox"][2] - p["bbox"][0] for j, p in panels if j == holder), width)
+        ph = next((p["bbox"][3] - p["bbox"][1] for j, p in panels if j == holder), height)
+        carea = max(1.0, pw * ph)
+        total = 0.0
+        for i, b in group:
+            area = max(0.0, (b[2] - b[0]) * (b[3] - b[1]))
+            total += area
+            share = area / carea
+            # a carrier that eats a cut leaves no room for the drawing
+            if share > 0.40:
+                out.append(issue("error", "text.carrier-too-large", f"items[{i}]",
+                                 f"this carrier covers {share * 100:.0f}% of its cut — "
+                                 "a balloon should leave the art most of the frame"))
+        if total / carea > 0.55:
+            out.append(issue("error", "text.cut-overloaded", f"cut@{holder}",
+                             f"lettering covers {total / carea * 100:.0f}% of this cut — "
+                             "shorten the text or give the cut more room"))
+        for a in range(len(group)):
+            for b in range(a + 1, len(group)):
+                ia, ba = group[a]
+                ib, bb = group[b]
+                ca, cb = (ba[0] + ba[2]) / 2, (bb[0] + bb[2]) / 2
+                gap = max(ba[1], bb[1]) - min(ba[3], bb[3])
+                short = min(ba[3] - ba[1], bb[3] - bb[1])
+                # stacked narration captions are a normal two-box caption
+                # block; a stack that reads as one column is a balloon problem
+                caps = [str(next((it.get("caption", "") for k, it in lettering if k == j), ""))
+                        for j in (ia, ib)]
+                if not any(
+                    "speech balloon" in cap or "dialogue text" in cap or "thought text" in cap
+                    for cap in caps
+                ):
+                    continue
+                # boxes in one column with less than a balloon-height between
+                # them read as a single stack, whatever their width
+                if gap < short and abs(ca - cb) <= pw * 0.02:
+                    out.append(issue("error", "texts.same-column", f"items[{ia}]∩items[{ib}]",
+                                     "two text boxes share one vertical column in a cut — "
+                                     "spread them across the panel"))
 
     if project:
         lo = project.get("panels", {}).get("min", 1)
@@ -219,9 +347,44 @@ def validate_draft(draft: dict, project: dict | None = None) -> list[dict]:
     return out
 
 
+# The shape every reference prompt has (A/C in docs/reference-prompts): the
+# root keys, the coordinate contract, and one object per item. A prompt that
+# drifts from this is not a layout MOSS-Image was shown examples of.
+REFERENCE_ROOT = ("summary", "items", "bbox_coord_space", "bbox_format")
+REFERENCE_LABELS = ("object", "character", "text")
+
+
+def validate_reference_shape(prompt: dict) -> list[dict]:
+    out: list[dict] = []
+    missing = [k for k in REFERENCE_ROOT if k not in prompt]
+    if missing:
+        out.append(issue("error", "prompt.reference-root", "prompt",
+                         f"missing root key(s) {missing} — the reference layout has {list(REFERENCE_ROOT)}"))
+    extra = [k for k in prompt if k not in REFERENCE_ROOT + ("width", "height")]
+    if extra:
+        out.append(issue("warning", "prompt.reference-extra", "prompt",
+                         f"unexpected root key(s) {extra}"))
+    for i, it in enumerate(prompt.get("items") or []):
+        if not isinstance(it, dict):
+            continue
+        if it.get("label") not in REFERENCE_LABELS:
+            out.append(issue("error", "prompt.reference-label", f"items[{i}]",
+                             f"label {it.get('label')!r} is not one of {list(REFERENCE_LABELS)}"))
+        if it.get("label") == "text" and not str(it.get("text") or "").strip():
+            out.append(issue("error", "prompt.reference-text", f"items[{i}]",
+                             "a text item carries no text"))
+        box = it.get("bbox")
+        if not (isinstance(box, list) and len(box) == 4
+                and all(isinstance(v, (int, float)) for v in box)):
+            out.append(issue("error", "prompt.reference-bbox", f"items[{i}]",
+                             "bbox must be four numbers"))
+    return out
+
+
 def validate_prompt(prompt: dict, width: int, height: int, project: dict | None = None) -> list[dict]:
     """Validate a compiled prompt (abs_centralized / yxyx)."""
     out: list[dict] = []
+    out += validate_reference_shape(prompt)
     summary = prompt.get("summary") or {}
     if not str(summary.get("caption", "")).strip():
         out.append(issue("error", "summary.no-caption", "summary", "summary.caption is empty"))
@@ -248,9 +411,12 @@ def validate_prompt(prompt: dict, width: int, height: int, project: dict | None 
 
 # -------------------------------------------------------------------- conti
 def _layout_panel_count(template_id: str | None) -> int | None:
-    """Panels a layout id lays out, from either library; None if unknown."""
+    """Panels a layout id lays out, from the catalog or either library."""
     if not template_id:
         return None
+    cat = build.catalog_layout(template_id)
+    if cat is not None:
+        return int(cat.get("panelCount", len(cat.get("panels", []))))
     for tpl in build.library()["templates"]:
         if tpl["id"] == template_id:
             return sum(len(tier["panels"]) for tier in tpl["tiers"])
@@ -267,16 +433,128 @@ def _tier_size(tier: str) -> tuple[int, int] | None:
     return sizes[tier]["w"], sizes[tier]["h"]
 
 
-def validate_conti(conti: dict, project: dict) -> list[dict]:
+def _panel_size_problems(panels: list[dict], width: int, height: int,
+                         focus_cut: int | None = None,
+                         policy: dict | None = None) -> list[str]:
+    """A panel may not be shrunk below a readable share of the page.
+
+    Enlarging a focus cut never licenses a neighbour smaller than 12% of the
+    page width, 8% of its height, or thinner than 1:4 (a sliver the model
+    cannot draw and the lettering cannot fit).
+    """
+    pol = {**build.DEFAULT_LAYOUT, **(policy or {})}
+    out: list[str] = []
+    min_w = width * float(pol["min_panel_w"])
+    min_h = height * float(pol["min_panel_h"])
+    areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) *
+                 (p["bbox"][3] - p["bbox"][1])) for p in panels]
+    total = sum(areas) or 1.0
+    fair = 1.0 / max(1, len(panels))
+    # every page shares one outer margin: 4.5% of the canvas (pages 1-2)
+    if panels:
+        fx0 = min(p["bbox"][0] for p in panels)
+        fy0 = min(p["bbox"][1] for p in panels)
+        fx1 = max(p["bbox"][2] for p in panels)
+        fy1 = max(p["bbox"][3] for p in panels)
+        mx = round(width * float(pol["margin_x"]))
+        my = round(height * float(pol["margin_y"]))
+        if (abs(fx0 - mx) > 2 or abs(fy0 - my) > 2
+                or abs(width - fx1 - mx) > 2 or abs(height - fy1 - my) > 2):
+            out.append(f"the page margin is {round(fx0)},{round(fy0)} — every "
+                       f"page keeps the same {mx}px/{my}px margin")
+
+    # a focus may lead the fair share by at most 10 points (and 45% overall)
+    max_focus = min(0.45, fair + float(pol["focus_lead"]))
+    for i, p in enumerate(panels):
+        share = areas[i] / total
+        if share < 0.5 * fair:
+            out.append(f"cut {p.get('n', '?')} holds {share:.0%} of the page — "
+                       f"the fair share is {fair:.0%}, so no cut may fall below "
+                       f"{0.5 * fair:.0%}")
+        if focus_cut and int(p.get("n", 0)) == int(focus_cut) \
+                and share > max_focus + 0.02:
+            out.append(f"the focus cut holds {share:.0%} of the page; with "
+                       f"{len(panels)} cuts the cap is {max_focus:.0%} — "
+                       "enlarging it further would erase the other cuts")
+        b = p["bbox"]
+        w = b[2] - b[0]
+        h = b[3] - b[1]
+        n = p.get("n", "?")
+        if w < min_w or h < min_h:
+            out.append(f"cut {n} is {round(w)}x{round(h)}px — every cut keeps "
+                       f"at least {round(min_w)}px wide and {round(min_h)}px tall")
+        elif h > 0 and w / h < 0.25:
+            out.append(f"cut {n} is {round(w)}x{round(h)}px (aspect {w / h:.2f}) "
+                       "— a sliver narrower than 1:4 is not a drawable panel")
+    return out
+
+
+def _split_shape_problems(template_id: str, layout: dict, split: str | None,
+                          focus_cut: int | None = None,
+                          policy: dict | None = None) -> list[str]:
+    """Does the page's actual geometry match its split?"""
+    if split not in ("single", "even"):
+        return []
+    tier = layout.get("size_tier") or "M"
+    reading = layout.get("reading") or "rtl"
+    weights = layout.get("weights")
+    try:
+        panels, _ = build.panel_boxes(
+            template_id, tier, reading, weights,
+            layout.get("focus_share"), focus_cut, policy)
+    except Exception:
+        return []
+    if not panels:
+        return []
+    areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1]))
+             for p in panels]
+    if not areas or min(areas) <= 0:
+        return []
+    if split == "single":
+        top = max(areas)
+        if sum(1 for a in areas if abs(a - top) < 1e-6) > 1:
+            return ["한 주제를 담는 페이지인데 모든 컷이 같은 무게입니다 — 주제를 담은 컷이 필요한 페이지입니다"]
+        if len(areas) > 1:
+            second = sorted(areas)[-2]
+            if second and top <= second * 1.01:
+                return ["한 주제를 담는 페이지인데 주제 컷이 다른 컷보다 크지 않습니다"]
+        return []
+    ratio = max(areas) / min(areas)
+    if ratio > 1.15:
+        return ["순서·절차 페이지인데 한 컷이 페이지를 지배합니다 — 단조롭게 이어지는 칸이 필요한 페이지입니다"]
+    return []
+
+
+def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> list[dict]:
+    """One page of a conti.
+
+    `require_layout=False` is the stage-5 check: the conti authors the content
+    and the cuts, and the layout is chosen later for it. With
+    `require_layout=True` (stages 7-9) the page must already carry a template
+    whose panel count matches the cuts.
+    """
     out: list[dict] = []
     where = f"page {conti.get('page', '?')}"
 
     if not str(conti.get("story_job", "")).strip():
         out.append(issue("error", "conti.no-story-job", where, "story_job is empty"))
 
+    page_type = conti.get("page_type")
+    if page_type not in PAGE_TYPES:
+        out.append(issue("error", "conti.bad-page-type", where,
+                         f"page_type {page_type!r} is not one of {PAGE_TYPES}"))
+    rhythm = conti.get("rhythm", "varied")
+    if rhythm not in RHYTHMS:
+        out.append(issue("error", "conti.bad-rhythm", where,
+                         f"rhythm {rhythm!r} must be varied or repeat"))
+    split = conti.get("split")
+    if split not in ("even", "single"):
+        out.append(issue("error", "conti.bad-split", where,
+                         "split must be even or single"))
+
     layout = conti.get("layout") or {}
-    template_id = layout.get("template_id")
     tier = layout.get("size_tier") or project.get("canvas", {}).get("tier", "M")
+    policy = build.layout_policy(project)
     size = _tier_size(tier)
     if size is None:
         out.append(issue("error", "conti.bad-tier", where, f"unknown size tier {tier!r}"))
@@ -287,19 +565,34 @@ def validate_conti(conti: dict, project: dict) -> list[dict]:
     if not isinstance(panels, list) or not panels:
         return out + [issue("error", "conti.no-panels", where, "panels must be a nonempty array")]
 
-    want = _layout_panel_count(template_id)
-    if want is None:
-        out.append(issue("error", "conti.bad-template", where,
-                         f"layout {template_id!r} is not in either library"))
-    elif want != len(panels):
-        out.append(issue("error", "conti.panel-mismatch", where,
-                         f"layout {template_id} lays out {want} panels but the conti has {len(panels)}"))
-    else:
-        layout = pageshape.load(template_id)
-        if layout is not None:
-            # what the plan asked the page to do, and what the layout actually does
-            for problem in pageshape.problems(layout, conti.get("split")):
+    if require_layout:
+        template_id = layout.get("template_id")
+        want = _layout_panel_count(template_id)
+        if want is None:
+            out.append(issue("error", "conti.bad-template", where,
+                             f"layout {template_id!r} is not in either library"))
+        elif want != len(panels):
+            out.append(issue("error", "conti.panel-mismatch", where,
+                             f"layout {template_id} lays out {want} panels but the conti has {len(panels)}"))
+        elif True:
+            # judge the real boxes, not the base template's legacy shape: a
+            # weighted layout resizes the base, and the catalog and the old
+            # pageshape library do not always describe the same geometry.
+            for problem in _split_shape_problems(
+                    template_id, layout, conti.get("split"),
+                    conti.get("focus_cut"), policy):
                 out.append(issue("error", "layout.wrong-shape", where, problem))
+            try:
+                real, _ = build.panel_boxes(
+                    template_id, tier, layout.get("reading") or "rtl",
+                    layout.get("weights"), layout.get("focus_share"),
+                    conti.get("focus_cut"), policy)
+            except Exception:
+                real = []
+            if real and size:
+                for problem in _panel_size_problems(
+                        real, size[0], size[1], conti.get("focus_cut"), policy):
+                    out.append(issue("error", "layout.panel-too-small", where, problem))
 
     lo = project.get("panels", {}).get("min", 1)
     hi = project.get("panels", {}).get("max", 8)
@@ -317,13 +610,54 @@ def validate_conti(conti: dict, project: dict) -> list[dict]:
             out.append(issue("error", "conti.panel-no-beat", pw, "panel beat is empty"))
         if not isinstance(panel.get("tier"), int):
             out.append(issue("error", "conti.panel-no-tier", pw, "panel needs an integer tier"))
+        shape = panel.get("shape")
+        if shape is not None and shape not in SHAPES:
+            out.append(issue("error", "conti.bad-shape", pw,
+                             f"shape {shape!r} is not one of {SHAPES}"))
+        if "focus" in panel and not isinstance(panel.get("focus"), bool):
+            out.append(issue("error", "conti.bad-focus-mark", pw, "panel focus must be true or false"))
         anchor = panel.get("anchor_of")
         if anchor:
             band[anchor] = band.get(anchor, 0) + 1
+        # the cut's own reading order, when declared: a figure id or "text"
+        # (the next lettering item) - anything else is a typo the preview
+        # would silently ignore
+        beats = panel.get("beats")
+        if beats is not None:
+            if not isinstance(beats, list):
+                out.append(issue("error", "conti.bad-beats", pw, "beats must be a list"))
+            else:
+                chars = {str(c) for c in panel.get("characters") or []}
+                for j, b in enumerate(beats):
+                    if not isinstance(b, str) or (b != "text" and b not in chars):
+                        out.append(issue(
+                            "error", "conti.bad-beats", pw,
+                            f"beats[{j}] {b!r} is neither 'text' nor a character of this cut"))
     for cid, count in band.items():
         if count != 1:
             out.append(issue("error", "conti.anchor-count", where,
                              f"{cid} has {count} anchor panels (need exactly one)"))
+    # the focus cut is the one panel the layout must make largest. A single page
+    # names exactly one; an even page names none.
+    focus_marks = [p.get("n") for p in panels if p.get("focus") is True]
+    focus_cut = conti.get("focus_cut")
+    if split == "single":
+        if not isinstance(focus_cut, int) or focus_cut not in panel_numbers:
+            out.append(issue("error", "conti.focus-cut", where,
+                             f"a single page needs focus_cut naming one of {sorted(n for n in panel_numbers if isinstance(n, int))}"))
+        elif focus_marks and focus_marks != [focus_cut]:
+            out.append(issue("error", "conti.focus-marks", where,
+                             f"panel focus marks {focus_marks} do not match focus_cut {focus_cut}"))
+        elif not focus_marks:
+            out.append(issue("error", "conti.focus-mark", where,
+                             f"no panel is marked focus: true (focus_cut {focus_cut})"))
+    elif split == "even":
+        if focus_cut is not None:
+            out.append(issue("error", "conti.focus-on-even", where,
+                             "an even page carries no single focus cut — focus_cut must be null"))
+        if focus_marks:
+            out.append(issue("error", "conti.focus-on-even", where,
+                             f"an even page marks panels {focus_marks} as focus"))
     # the anchor panel is where the figure is fully drawn: a part-only frame
     # (extreme close-up, insert) cannot hold a whole person
     for i, panel in enumerate(panels):
@@ -344,21 +678,21 @@ def validate_conti(conti: dict, project: dict) -> list[dict]:
             out.append(issue("error", "conti.bad-kind", tw, f"kind {text.get('kind')!r} is not one of {KINDS}"))
         if text.get("bubble") not in BUBBLES:
             out.append(issue("error", "conti.bad-bubble", tw, f"bubble {text.get('bubble')!r} is not one of {BUBBLES}"))
-        if text.get("panel_ref") not in panel_numbers:
+        # a carrier may be page-level: in the gutter between two cuts, or
+        # straddling their border, when one line continues across them.
+        # panel_ref then names no single cut and the checker judges the text
+        # against every cut it overlaps.
+        if text.get("panel_ref") is not None and text.get("panel_ref") not in panel_numbers:
             out.append(issue("error", "conti.bad-panel-ref", tw,
                              f"panel_ref {text.get('panel_ref')!r} matches no panel"))
         lines = text.get("lines") or {}
-        lengths = {}
         for lang in ("ko", "en", "ja"):
             value = lines.get(lang)
             if not isinstance(value, list) or not value:
                 out.append(issue("error", "conti.missing-lang", tw, f"lines.{lang} is missing"))
-                lengths[lang] = 0
-            else:
-                lengths[lang] = len(value)
-        served = {v for v in lengths.values() if v}
-        if len(served) > 1:
-            out.append(issue("error", "conti.line-count", tw, f"line counts differ across languages {lengths}"))
+        # Equal line counts across languages are not required: the renderer
+        # wraps each language to the box width on the page, and forcing equal
+        # counts would break words (forbidden). Only the presence is checked.
         box = text.get("bbox")
         if box is None:
             out.append(issue("warning", "conti.no-text-box", tw,
@@ -380,21 +714,120 @@ def validate_episode(contis: list[dict], project: dict | None = None) -> list[di
     reader turns the page and sees the same boxes again.
     """
     out: list[dict] = []
-    seen: dict[str, int] = {}
+    seen_ids: dict[str, int] = {}
+    seen_vecs: list[tuple[int, list[tuple]]] = []
     for conti in contis:
         page = int(conti.get("page", 0))
         where = f"page {page or '?'}"
-        tpl = (conti.get("layout") or {}).get("template_id")
+        layout = conti.get("layout") or {}
+        tpl = layout.get("template_id")
         if not tpl:
-            out.append(issue("error", "episode.no-layout", where,
-                             "page has no layout.template_id"))
+            # conti-first: a page gets its layout at stage 7, so stage 5 has none
             continue
-        if tpl in seen:
+        tpl = str(tpl).split("#")[0]
+        tier = layout.get("size_tier") or project.get("canvas", {}).get("tier", "M")
+        reading = layout.get("reading") or "rtl"
+        if tpl in seen_ids:
             out.append(issue("error", "episode.repeat-layout", where,
-                             f"layout {tpl} is also on page {seen[tpl]} — "
-                             "a layout is used on one page of the episode only"))
+                             f"{tpl} is also on page {seen_ids[tpl]} — one "
+                             "layout is used once per episode, not repeated "
+                             "with smaller weights"))
         else:
-            seen[tpl] = page
+            seen_ids[tpl] = page
+        try:
+            boxes, _ = build.panel_boxes(
+                tpl, tier, reading, layout.get("weights"),
+                layout.get("focus_share"), conti.get("focus_cut"),
+                build.layout_policy(project))
+            width, height = build.tier_size(tier)
+            vec = [(b["bbox"][0] / width, b["bbox"][1] / height,
+                    b["bbox"][2] / width, b["bbox"][3] / height) for b in boxes]
+        except Exception:
+            continue
+        twin = next(((p, prev) for p, prev in seen_vecs if len(prev) == len(vec)
+                     and sum(abs(x - y) for a, b in zip(vec, prev)
+                             for x, y in zip(a, b)) / (4 * len(vec)) < 0.03), None)
+        if twin is not None:
+            prev_page, _ = twin
+            if prev_page != page:
+                out.append(issue("error", "episode.near-duplicate-layout", where,
+                                 f"the panels sit within 3% of page {prev_page} — "
+                                 "that is the same composition, not a new page"))
+        seen_vecs.append((page, vec))
+    return out
+
+
+def validate_derived_plan(plan: dict, contis: list[dict], project: dict) -> list[dict]:
+    """The page plan is a report over the contis, never an author.
+
+    It may not choose a layout or a panel count: `template_suggestion`,
+    `panel_target` and `layout` are `plan.not-derived` errors. Everything it
+    states must be read back from the conti it names.
+    """
+    out: list[dict] = []
+    by_page = {int(c.get("page", 0)): c for c in contis}
+    total = plan.get("page_total")
+    if not isinstance(total, int) or total <= 0:
+        return [issue("error", "plan.no-page-total", "plan",
+                      "page_total must be a positive integer")]
+    if total != len(contis):
+        out.append(issue("error", "plan.page-total", "plan",
+                         f"page_total {total} but {len(contis)} contis exist"))
+    pages = plan.get("pages")
+    if not isinstance(pages, list) or not pages:
+        return out + [issue("error", "plan.no-pages", "plan", "pages must be a nonempty array")]
+    if len(pages) != total:
+        out.append(issue("error", "plan.page-count", "plan",
+                         f"{len(pages)} pages listed but page_total is {total}"))
+
+    lo = project.get("panels", {}).get("min", 1)
+    hi = project.get("panels", {}).get("max", 8)
+    for i, page in enumerate(pages):
+        n = int(page.get("page", i + 1))
+        pw = f"page {n}"
+        for forbidden in ("template_suggestion", "panel_target", "layout"):
+            if forbidden in page:
+                out.append(issue("error", "plan.not-derived", pw,
+                                 f"the plan carries {forbidden!r}; only the conti decides layout and cut count"))
+        conti = by_page.get(n)
+        if conti is None:
+            out.append(issue("error", "plan.orphan-page", pw, "no conti for this plan page"))
+            continue
+        if not str(page.get("story_job", "")).strip():
+            out.append(issue("error", "plan.no-story-job", pw, "story_job is empty"))
+        state = page.get("reader_state")
+        if not isinstance(state, dict) or not all(k in state for k in ("knows", "learns", "question")):
+            out.append(issue("error", "plan.no-reader-state", pw,
+                             "reader_state needs knows/learns/question"))
+        if n >= 2 and not str(page.get("page_turn_hook", "")).strip():
+            out.append(issue("error", "plan.no-hook", pw, "page 2 onward needs a page_turn_hook"))
+        if page.get("page_type") not in PAGE_TYPES:
+            out.append(issue("error", "plan.bad-page-type", pw,
+                             f"page_type {page.get('page_type')!r} is not one of {PAGE_TYPES}"))
+        if page.get("rhythm") not in RHYTHMS:
+            out.append(issue("error", "plan.bad-rhythm", pw,
+                             f"rhythm {page.get('rhythm')!r} must be varied or repeat"))
+        if page.get("split") not in ("even", "single"):
+            out.append(issue("error", "plan.bad-split", pw, "split must be even or single"))
+        panels = conti.get("panels") or []
+        cut_count = page.get("cut_count")
+        if cut_count != len(panels):
+            out.append(issue("error", "plan.cut-count", pw,
+                             f"cut_count {cut_count!r} but the conti has {len(panels)} panels"))
+        if not (lo <= len(panels) <= hi):
+            out.append(issue("error", "plan.panel-count", pw,
+                             f"{len(panels)} panels outside the project range {lo}..{hi}"))
+        shapes = [p.get("shape") or "any" for p in panels]
+        if page.get("cut_shapes") != shapes:
+            out.append(issue("error", "plan.cut-shapes", pw,
+                             f"cut_shapes {page.get('cut_shapes')!r} do not match the conti {shapes!r}"))
+        if page.get("focus_cut") != conti.get("focus_cut"):
+            out.append(issue("error", "plan.focus-cut", pw,
+                             f"focus_cut {page.get('focus_cut')!r} does not match the conti {conti.get('focus_cut')!r}"))
+        span = page.get("source_span")
+        if not (isinstance(span, list) and len(span) == 2
+                and all(isinstance(x, int) for x in span) and span[0] < span[1]):
+            out.append(issue("error", "plan.span", pw, f"source_span {span!r} is not [start, end]"))
     return out
 
 
@@ -548,12 +981,18 @@ def validate_artwork(art: dict, conti: dict, characters: dict | None = None) -> 
             continue
         seen_texts.add(tid)
         # the caption describes the box; the words themselves live in the conti
-        if any(line and line in caption for line in lines_of.get(tid, [])):
+        if any(restates_line(caption, line) for line in lines_of.get(tid, [])):
             out.append(issue("warning", "art.text-restates-words", tw,
                              "caption restates the lettering — describe the box, the words stay in the conti"))
         if not re.search(r"korean|english|japanese", caption, re.IGNORECASE):
             out.append(issue("warning", "art.text-language-missing", tw,
                              "caption does not name its language (Korean / English / Japanese)"))
+        kind = {str(t.get("id")): t.get("kind") for t in conti.get("texts", [])}.get(tid)
+        words = CARRIER_WORDS.get(str(kind), ())
+        if words and not any(w in caption.lower() for w in words):
+            out.append(issue("warning", "art.text-carrier-mismatch", tw,
+                             f"the caption does not name the {kind} carrier ({', '.join(words)}) — "
+                             "the preview and the model read it to tell a balloon from a box"))
         leaked = [w for w in STYLE_WORDS if w in caption.lower()]
         if leaked:
             out.append(issue("error", "art.style-in-caption", tw,
@@ -565,7 +1004,6 @@ def validate_artwork(art: dict, conti: dict, characters: dict | None = None) -> 
     for tid in sorted(want_texts - seen_texts):
         out.append(issue("error", "art.text-missing", where, f"no caption for text {tid!r}"))
     return out
-
 
 # --------------------------------------------------------------------- plan
 def validate_plan(plan: dict, project: dict) -> list[dict]:

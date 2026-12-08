@@ -28,7 +28,8 @@ def _run(script: str, slug: str, ep: str | None) -> dict:
         cmd += ["--ep", ep]
     cmd.append("--json")
     try:
-        out = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=1800)
+        out = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=1800)
     except subprocess.TimeoutExpired:
         return {"script": script, "ok": False, "note": "timed out after 1800s"}
     body = (out.stdout or "").strip()
@@ -61,22 +62,32 @@ def verify_run(slug: str, ep: str | None = None) -> dict:
         if not part.get("ok"):
             problems.append(f"{part['script']}: {part.get('note', 'failed')}")
 
-    def counts(report: dict) -> dict:
-        issues = report.get("issues", []) if isinstance(report, dict) else []
+    def issues_of(report) -> list:
+        """The two tools report differently: a bare list, or {issues: [...]}"""
+        if isinstance(report, dict):
+            return report.get("issues", [])
+        return report if isinstance(report, list) else []
+
+    def counts(report) -> dict:
+        issues = issues_of(report)
+        def bad(i: dict) -> bool:
+            return (i.get("severity") or i.get("level")) == "error"
         return {
-            "errors": sum(1 for i in issues if i.get("severity") == "error"),
-            "warnings": sum(1 for i in issues if i.get("severity") != "error"),
+            "errors": sum(1 for i in issues if bad(i)),
+            "warnings": sum(1 for i in issues if not bad(i)),
         }
 
     totals = {"errors": 0, "warnings": 0}
     detail: dict = {}
     for part in (episode, artwork):
         report = part.get("report") or {}
+        # every issue, not the first forty: a page late in the list was
+        # silently reported as clean while its lettering was broken
         detail[part["script"]] = {"ok": part["ok"], "counts": counts(report),
-                                 "issues": report.get("issues", [])[:40]}
-        if part["ok"] and isinstance(report, dict):
-            totals["errors"] += report.get("error_count", counts(report)["errors"])
-            totals["warnings"] += report.get("warning_count", counts(report)["warnings"])
+                                 "issues": issues_of(report)}
+        if part["ok"]:
+            totals["errors"] += counts(report)["errors"]
+            totals["warnings"] += counts(report)["warnings"]
 
     return {
         "slug": slug,

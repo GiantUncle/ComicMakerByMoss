@@ -27,6 +27,7 @@ export default function StepStory({
   ep,
   onEp,
   onCreated,
+  onStep,
   busy,
   error,
   note,
@@ -36,6 +37,7 @@ export default function StepStory({
   ep: string | null;
   onEp: (id: string) => void;
   onCreated: (id: string) => void;
+  onStep?: (n: number) => void;
   busy: boolean;
   error: string | null;
   note: string | null;
@@ -47,6 +49,13 @@ export default function StepStory({
   const [busyLocal, setBusyLocal] = useState(false);
   const [localNote, setLocalNote] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [assessment, setAssessment] = useState<any>(null);
+  const [assessOpen, setAssessOpen] = useState(false);
+  const [assessBusy, setAssessBusy] = useState(false);
+  const [assessPrompt, setAssessPrompt] = useState<{ system: string; user: string } | null>(null);
+  const [assessReply, setAssessReply] = useState("");
+  const [assessError, setAssessError] = useState<string | null>(null);
+  const [assessNote, setAssessNote] = useState<string | null>(null);
   const [epDraft, setEpDraft] = useState<EpDraft>({
     id: `ep${String((project?.episodes.length ?? 0) + 1).padStart(2, "0")}`,
     title: { ko: "", en: "", ja: "" },
@@ -86,6 +95,82 @@ export default function StepStory({
       alive = false;
     };
   }, [slug, current]);
+
+  useEffect(() => {
+    if (!current) {
+      setAssessment(null);
+      return;
+    }
+    let alive = true;
+    api
+      .assessment(slug, current)
+      .then((r) => alive && setAssessment(r.exists ? r.assessment : null))
+      .catch(() => alive && setAssessment(null));
+    return () => {
+      alive = false;
+    };
+  }, [slug, current, assessNote]);
+
+  async function openAssessment() {
+    if (!current) return;
+    setAssessBusy(true);
+    setAssessError(null);
+    setAssessNote(null);
+    try {
+      const r = await api.runAssessment(slug, current, { dry: true });
+      setAssessPrompt({ system: String(r.system ?? ""), user: String(r.user ?? "") });
+      setAssessOpen(true);
+    } catch (e) {
+      setAssessError(String(e));
+    } finally {
+      setAssessBusy(false);
+    }
+  }
+
+  async function submitAssessment(apply: boolean) {
+    if (!current) return;
+    setAssessBusy(true);
+    setAssessError(null);
+    try {
+      const r = await api.runAssessment(slug, current, { reply: assessReply, apply });
+      setAssessment(r.assessment);
+      setAssessReply("");
+      setAssessOpen(false);
+      setAssessNote(
+        apply
+          ? `판정 완료 — ${r.assessment.episode_pages}페이지·${r.assessment.panel_range.min}~${r.assessment.panel_range.max}컷을 프로젝트 설정에 적용했습니다.`
+          : `판정 완료 — ${r.assessment.episode_pages}페이지. 설정에 적용하려면 아래 버튼을 누르세요.`
+      );
+      onCreated(current);
+    } catch (e) {
+      setAssessError(String(e));
+    } finally {
+      setAssessBusy(false);
+    }
+  }
+
+  async function applyAssessment() {
+    if (!assessment) return;
+    setAssessBusy(true);
+    setAssessError(null);
+    try {
+      await api.patchProject(slug, {
+        episode_pages: assessment.episode_pages,
+        panels: {
+          min: assessment.panel_range?.min ?? 3,
+          max: assessment.panel_range?.max ?? 5,
+        },
+      });
+      setAssessNote(
+        `${assessment.episode_pages}페이지·${assessment.panel_range?.min}~${assessment.panel_range?.max}컷을 프로젝트 설정에 적용했습니다.`
+      );
+      onCreated(current ?? "");
+    } catch (e) {
+      setAssessError(String(e));
+    } finally {
+      setAssessBusy(false);
+    }
+  }
 
   async function saveText() {
     if (!current) return;
@@ -212,6 +297,92 @@ export default function StepStory({
         </div>
       </div>
 
+      <div className="card stack-tight">
+        <div className="between" style={{ alignItems: "center", gap: "var(--s-2)", flexWrap: "wrap" }}>
+          <strong style={{ fontSize: "var(--text-sm)" }}>AI 원고 판정 — 페이지 수·컷 범위</strong>
+          <span className="row" style={{ gap: "var(--s-2)", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={openAssessment}
+              disabled={busyAll || !text.trim()}
+              title="원고를 읽고 이 이야기에 맞는 페이지 수와 컷 범위를 판정합니다"
+            >
+              {assessBusy ? "준비 중…" : assessment ? "다시 판정" : "AI 판정 프롬프트"}
+            </button>
+            {assessment && (
+              <button type="button" className="btn" onClick={applyAssessment} disabled={assessBusy}>
+                프로젝트 설정에 적용
+              </button>
+            )}
+            {assessment && onStep && (
+              <button type="button" className="btn btn--primary" onClick={() => onStep(2)}>
+                2단계 설정으로 →
+              </button>
+            )}
+          </span>
+        </div>
+
+        {assessment ? (
+          <div className="stack-tight">
+            <div className="row" style={{ gap: "var(--s-2)", flexWrap: "wrap" }}>
+              <span className="chip chip--ok">{assessment.episode_pages}페이지</span>
+              {assessment.band && (
+                <span className="chip">
+                  하한 {assessment.band.floor} · 표준 {assessment.band.recommended} · 상한 {assessment.band.ceiling}
+                </span>
+              )}
+              {assessment.band && (
+                <span className="chip">{assessment.band.density} · {assessment.band.chars.toLocaleString()}자 · {assessment.band.beat_count}비트</span>
+              )}
+              {assessment.panel_range && (
+                <span className="chip">{assessment.panel_range.min}~{assessment.panel_range.max}컷</span>
+              )}
+              {Array.isArray(assessment.cast) && (
+                <span className="chip">캐스트 {assessment.cast.length}</span>
+              )}
+              {Array.isArray(assessment.content_flags) && assessment.content_flags.length > 0 && (
+                <span className="chip chip--warn">{assessment.content_flags.join(" · ")}</span>
+              )}
+            </div>
+            <p className="muted" style={{ margin: 0, fontSize: "var(--text-sm)" }}>
+              {assessment.page_total_basis}
+            </p>
+            {assessment.panel_range?.basis && (
+              <p className="muted" style={{ margin: 0, fontSize: "var(--text-sm)" }}>
+                컷 범위: {assessment.panel_range.basis}
+              </p>
+            )}
+            {Array.isArray(assessment.page_breakdown) && (
+              <details>
+                <summary className="muted" style={{ fontSize: "var(--text-sm)", cursor: "pointer" }}>
+                  페이지 브레이크다운 {assessment.page_breakdown.length}장
+                </summary>
+                <ol className="mono" style={{ fontSize: "var(--text-sm)", margin: "var(--s-2) 0 0" }}>
+                  {assessment.page_breakdown.map((p: any) => (
+                    <li key={p.page}>
+                      {p.page}p — {p.beat}
+                      {p.page_type ? ` [${p.page_type}]` : ""}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+            {Array.isArray(assessment.cast) && (
+              <p className="muted" style={{ margin: 0, fontSize: "var(--text-sm)" }}>
+                캐스트: {assessment.cast.map((c: any) => `${c.label} (${c.id})`).join(" · ")}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="muted" style={{ margin: 0, fontSize: "var(--text-sm)" }}>
+            아직 판정이 없습니다. 기본 12페이지를 쓰지 말고, 원고를 읽혀 이 이야기에 맞는 페이지 수를 먼저 정하세요.
+          </p>
+        )}
+        {assessNote && <Note tone="ok">{assessNote}</Note>}
+        {assessError && <Note tone="bad">{assessError}</Note>}
+      </div>
+
       <div className="card stack">
         <div className="field" style={{ marginBottom: 0 }}>
           <label htmlFor="story-text">현재 원문</label>
@@ -246,6 +417,94 @@ export default function StepStory({
           </div>
         )}
       </div>
+
+      {assessOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="AI 원고 판정"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(0,0,0,0.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "var(--s-4)",
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !assessBusy) setAssessOpen(false);
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: "min(1100px, 96vw)",
+              maxHeight: "88vh",
+              overflow: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--s-3)",
+            }}
+          >
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: "var(--s-2)" }}>
+              <strong style={{ fontSize: "var(--text-lg)" }}>AI 원고 판정 — 페이지 수 산정</strong>
+              <button type="button" className="btn" onClick={() => setAssessOpen(false)} disabled={assessBusy}>
+                닫기
+              </button>
+            </div>
+            {assessPrompt && (
+              <div className="stack" style={{ gap: "var(--s-3)" }}>
+                <div>
+                  <div className="muted" style={{ fontSize: "var(--text-sm)", marginBottom: "var(--s-1)", fontWeight: 600 }}>
+                    시스템 (규칙/지시)
+                  </div>
+                  <pre className="rules-pre" style={{ maxHeight: "28vh", overflow: "auto" }}>{assessPrompt.system}</pre>
+                </div>
+                <div>
+                  <div className="muted" style={{ fontSize: "var(--text-sm)", marginBottom: "var(--s-1)", fontWeight: 600 }}>
+                    사용자 (원고)
+                  </div>
+                  <pre className="rules-pre" style={{ maxHeight: "28vh", overflow: "auto" }}>{assessPrompt.user}</pre>
+                </div>
+              </div>
+            )}
+            <div className="stack" style={{ gap: "var(--s-2)" }}>
+              <div className="muted" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
+                답변 — 모델이 낸 판정 JSON을 붙여넣으면 검증하고 저장합니다
+              </div>
+              <textarea
+                value={assessReply}
+                onChange={(e) => setAssessReply(e.target.value)}
+                rows={10}
+                placeholder='{"episode_pages": 12, "page_total_basis": "...", ...}'
+                style={{ width: "100%", fontFamily: "var(--font-mono, monospace)", fontSize: "var(--text-sm)" }}
+                disabled={assessBusy}
+              />
+              {assessError && <Note tone="bad">{assessError}</Note>}
+              <div className="row" style={{ gap: "var(--s-2)", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void submitAssessment(false)}
+                  disabled={assessBusy || !assessReply.trim()}
+                >
+                  {assessBusy ? "검증 중…" : "판정만 저장"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => void submitAssessment(true)}
+                  disabled={assessBusy || !assessReply.trim()}
+                >
+                  {assessBusy ? "검증 중…" : "판정 + 프로젝트 설정에 적용"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
