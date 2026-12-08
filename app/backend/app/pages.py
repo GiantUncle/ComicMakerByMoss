@@ -272,9 +272,10 @@ def reorder_cut(slug: str, ep: str, page: int, body: CutMove) -> dict:
         ref = t.get("panel_ref")
         if isinstance(ref, int) and ref in mapping:
             t["panel_ref"] = mapping[ref]
-    focus = conti.get("focus_cut")
-    if isinstance(focus, int) and focus in mapping:
-        conti["focus_cut"] = mapping[focus]
+    focus_list = build.focus_cuts_of(conti)
+    conti["focus_cuts"] = [mapping.get(int(n), int(n)) for n in focus_list]
+    conti.pop("focus_cut", None)
+    conti.pop("split", None)
     # the old template described the old order; stage 7 picks again
     layout = conti.setdefault("layout", {})
     for key in ("template_id", "weights", "focus_share"):
@@ -286,7 +287,7 @@ def reorder_cut(slug: str, ep: str, page: int, body: CutMove) -> dict:
     path.write_text(json.dumps(conti, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8")
     return {"ok": True, "moved": mapping.get(body.from_n, body.to_n),
-            "focus_cut": conti.get("focus_cut"),
+            "focus_cuts": conti.get("focus_cuts"),
             "order": [mapping.get(i, i) for i in range(1, n + 1)]}
 
 
@@ -332,16 +333,31 @@ def layouts_search(slug: str, ep: str, body: LayoutQuery) -> dict:
     )
     return {
         "count": len(rows),
+        "health": build.main_catalog_health(),
         "candidates": [
             {k: r[k] for k in (
                 "id", "name", "category", "panels", "order", "shares",
                 "dominant_n", "dominant_share", "ratio", "equal", "orientation",
-                "origin", "frequency", "usage", "restriction_group", "diagonal",
+                "origin", "frequency", "usage", "page_types",
+                "restriction_group", "diagonal",
                 "base_template_id", "focus", "family", "rows", "polygons",
             ) if k in r}
             for r in rows
         ],
     }
+
+
+@router.get("/layouts/health", operation_id="layouts_health")
+def layouts_health(slug: str, ep: str) -> dict:
+    """Is the active layout catalog still the curated main 79 + extensions?
+
+    The source main catalog is read-only; every one of its 79 layouts must be
+    present in the active catalog. A dedupe build once left 14/79 and made
+    every five-cut page look impossible. Ask this before changing a page: if
+    `ok` is false, rebuild the catalog — do not reorder cuts to fit a broken
+    catalog.
+    """
+    return {"slug": slug, "episode": ep, **build.main_catalog_health()}
 
 
 class RelayoutIn(BaseModel):
@@ -377,20 +393,9 @@ def relayout(slug: str, ep: str, page: int, body: RelayoutIn) -> dict:
     if count == 0:
         raise HTTPException(422, "the page has no cuts to lay out")
     focus = body.focus_panels
-    if not focus and isinstance(conti.get("focus_cut"), int) and conti.get("split") != "even":
-        # the conti already named the focus cut; the layout follows it
-        focus = [int(conti["focus_cut"])]
-    if not focus and conti.get("split") != "even":
-        talk: dict[int, int] = {}
-        for t in conti.get("texts", []):
-            if str(t.get("kind") or "") not in ("dialogue", "thought", "shout"):
-                continue
-            src = t.get("source") or {}
-            body_text = src.get("ko") or next(iter(src.values()), "")
-            n = t.get("panel_ref")
-            if isinstance(n, int):
-                talk[n] = talk.get(n, 0) + len(str(body_text))
-        focus = [max(talk, key=talk.get)] if talk else []
+    if not focus:
+        # the conti already named the page's focus cuts; the layout follows it
+        focus = build.focus_cuts_of(conti)
     index = {row["id"]: row for row in build.layout_index()}
     used_ids = set()
     for other in sorted((root / "episodes" / ep / "pages").glob("page-*.conti.json")):

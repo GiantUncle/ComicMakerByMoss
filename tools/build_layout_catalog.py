@@ -568,26 +568,13 @@ def main() -> int:
         if winner is not None:
             active_ext.append(e)
 
-    # Final pass: the active catalog must not hold two layouts the renderer
-    # draws the same. The source catalog repeats lean/straight variants whose
-    # bboxes are identical once instantiated, so main-vs-main is pruned here
-    # too. Source entries win over extensions; the retired one is recorded.
-    kept: list[dict] = []
-    for t in sorted(main + active_ext,
-                    key=lambda q: (q.get("origin") != "source", q["id"])):
-        twin = next((u for u in kept
-                     if u["panelCount"] == t["panelCount"]
-                     and duplicate_score(t, u)), None)
-        if twin is not None:
-            pruned.append({
-                "id": t["id"], "similar_to": twin["id"],
-                "score": round(duplicate_score(t, twin), 3),
-                "reason": "duplicate composition",
-            })
-        else:
-            kept.append(t)
-    main = [t for t in kept if t.get("origin") == "source"]
-    active_ext = [t for t in kept if t.get("origin") != "source"]
+    # The source 79 is the curated main catalog: never dedupe it against
+    # itself. Its lean/straight variants are deliberate templates, and the
+    # catalog build must keep all 79 (see docs/design-layout-catalog.md
+    # §5.3: "Repeat within the source 79? No — the 79 is already curated").
+    # Extensions were already pruned against main and against each other. The
+    # old main-vs-main pass silently cut main from 79 to 14 and left the
+    # five-panel-heavy episode with almost no layouts.
 
     # base template: closest main by panel count and IoU
     for e in active_ext:

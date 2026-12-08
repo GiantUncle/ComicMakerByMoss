@@ -6,7 +6,7 @@ import TierPicker from "../components/TierPicker";
 import { EmptyState, Note } from "../components/ui";
 
 /**
- * Step 7 (manga) — the page editor.
+ * Step 5 (manga) — the layout page.
  *
  * Three columns, the way an image editor is laid out:
  *
@@ -27,6 +27,15 @@ type PageData = {
   preview: PreviewModel;
   panels?: PanelMeta[];
   layout?: { template_id?: string; reading?: string };
+  layout_meta?: {
+    name?: string;
+    usage?: string[];
+    frequency?: string;
+    page_types?: string[];
+    origin?: string;
+    family?: string;
+  };
+  page_type?: string;
   reading?: string;
   split?: string;
   panel_count: number;
@@ -283,6 +292,7 @@ export default function PromptEditor({
     cuts: number[];
   };
   const [verifyCounts, setVerifyCounts] = useState<Record<number, PageVerify>>({});
+  const [verifyTotals, setVerifyTotals] = useState<{ errors: number; warnings: number } | null>(null);
   const [verifyProblem, setVerifyProblem] = useState<string | null>(null);
   const [verifyNonce, setVerifyNonce] = useState(0);
 
@@ -305,8 +315,13 @@ export default function PromptEditor({
             const level = String((i as any).level || (i as any).severity || "");
             const code = String((i as any).code || "");
             const where = String((i as any).where || "");
+            // the validation core now sends `page`; the regex is only a
+            // fallback for older checker output
+            const explicit = (i as any).page;
             const pm = where.match(/page[-\s](\d+)/) || where.match(/^p(\d+)-/);
-            const page = pm ? Number(pm[1]) : 0;
+            const page = typeof explicit === "number"
+              ? explicit
+              : pm ? Number(pm[1]) : 0;
             const entry = (byPage[page] ??= {
               errors: 0, warnings: 0, unchecked: 0, texts: [], cuts: [],
             });
@@ -324,11 +339,16 @@ export default function PromptEditor({
           }
         }
         setVerifyCounts(byPage);
+        setVerifyTotals({
+          errors: Number((v as any).error_count) || 0,
+          warnings: Number((v as any).warning_count) || 0,
+        });
         setVerifyProblem(problems.length ? problems.join(" · ") : null);
       })
       .catch((e) => {
         if (!alive) return;
         setVerifyCounts({});
+        setVerifyTotals(null);
         setVerifyProblem(`검증 실패: ${String(e).slice(0, 160)}`);
       });
     return () => {
@@ -383,17 +403,19 @@ export default function PromptEditor({
     setNote(`${what}를 복사했습니다.`);
   }
 
-  async function compile(targets: number[]) {
+  async function refit(targets: number[]) {
     if (!targets.length) return;
     setCompiling(true);
     setError(null);
     setNote(null);
     try {
+      // Re-run the layout stage for these pages, then read the page back.
+      // The prompt is compiled live from the conti + fitted layout, so it
+      // follows without a separate prompt stage.
       await api.runStage({
         slug,
-        stage: "manga-9-prompts",
+        stage: "manga-5-layout",
         episode: ep,
-        block: Math.max(1, Math.ceil(Math.min(...targets) / 4)),
         dry: false,
         pages: targets,
       });
@@ -405,7 +427,7 @@ export default function PromptEditor({
         });
         return next;
       });
-      setNote(targets.length === 1 ? `${targets[0]}페이지 프롬프트를 다시 만들었습니다.` : `${targets.length}페이지 프롬프트를 다시 만들었습니다.`);
+      setNote(targets.length === 1 ? `${targets[0]}페이지 레이아웃을 다시 맞췄습니다.` : `${targets.length}페이지 레이아웃을 다시 맞췄습니다.`);
       onChanged?.();
     } catch (e) {
       setError(String(e));
@@ -513,15 +535,66 @@ export default function PromptEditor({
       {/* ------------------------------------------------------------ page */}
       <section className="prompt-canvas" aria-label="선택한 페이지">
         <div className="prompt-canvas-head">
-          <strong>
-            {current} / {total}
-          </strong>
-          {data && (
-            <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-              {data.layout?.template_id} · {data.split} · {data.preview.width}×{data.preview.height}px
+          <div className="prompt-canvas-title">
+            <span className="line">
+              <strong>
+                {current} / {total}
+              </strong>
+              {data?.layout?.template_id && (
+                <span className="mono">{data.layout.template_id}</span>
+              )}
+              {data?.page_type && <span className="chip">{data.page_type}</span>}
+              {verifyCounts[current] &&
+                (verifyCounts[current].errors > 0 ||
+                  verifyCounts[current].warnings > 0 ||
+                  verifyCounts[current].unchecked > 0) && (
+                  <span className="verify-badges">
+                    {verifyCounts[current].errors > 0 && (
+                      <span className="vbadge vbadge--err" title={`이 페이지 오류 ${verifyCounts[current].errors}`}>
+                        ●{verifyCounts[current].errors}
+                      </span>
+                    )}
+                    {verifyCounts[current].warnings > 0 && (
+                      <span className="vbadge vbadge--warn" title={`이 페이지 경고 ${verifyCounts[current].warnings}`}>
+                        ▲{verifyCounts[current].warnings}
+                      </span>
+                    )}
+                    {verifyCounts[current].unchecked > 0 && (
+                      <span className="vbadge" title={`이 페이지 미검사 ${verifyCounts[current].unchecked}`}>
+                        ?{verifyCounts[current].unchecked}
+                      </span>
+                    )}
+                  </span>
+                )}
+              {verifyTotals && (verifyTotals.errors > 0 || verifyTotals.warnings > 0) && (
+                <span
+                  className={`verify-total ${verifyTotals.errors > 0 ? "is-bad" : "is-warn"}`}
+                  title="에피소드 전체 검사 결과"
+                >
+                  검사 ●{verifyTotals.errors} ▲{verifyTotals.warnings}
+                </span>
+              )}
             </span>
-          )}
-          <div className="row" style={{ gap: "var(--s-1)", marginLeft: "auto", flexWrap: "wrap", alignItems: "center" }}>
+            {data && (data.layout_meta?.name || data.layout_meta?.usage?.length) && (
+              <span
+                className="sub"
+                title={[
+                  data.layout_meta?.name,
+                  (data.layout_meta?.usage ?? []).join(" · "),
+                  data.layout_meta?.frequency,
+                ].filter(Boolean).join(" · ")}
+              >
+                {data.layout_meta?.name}
+                {data.layout_meta?.usage?.length
+                  ? ` · ${data.layout_meta.usage.join(" · ")}`
+                  : ""}
+                {data.layout_meta?.frequency
+                  ? ` · ${data.layout_meta.frequency}`
+                  : ""}
+              </span>
+            )}
+          </div>
+          <div className="prompt-canvas-tools">
             <button className="btn" style={{ minHeight: 28, minWidth: 30 }} onClick={() => zoomAt(1 / 1.2)} title="축소">−</button>
             <span className="muted" style={{ fontSize: "var(--text-sm)", minWidth: 44, textAlign: "center", fontFamily: "var(--font-mono)" }}>
               {Math.round(zoom * 100)}%
@@ -646,17 +719,17 @@ export default function PromptEditor({
         </div>
 
         <div className="card stack-tight">
-          <strong style={{ fontSize: "var(--text-sm)" }}>프롬프트 다시 만들기</strong>
+          <strong style={{ fontSize: "var(--text-sm)" }}>레이아웃 다시 맞추기</strong>
           <div className="row" style={{ gap: "var(--s-2)", flexWrap: "wrap" }}>
-            <button className="btn btn--primary" disabled={compiling} onClick={() => void compile([current])}>
-              {compiling ? "만드는 중…" : `${current}페이지`}
+            <button className="btn btn--primary" disabled={compiling} onClick={() => void refit([current])}>
+              {compiling ? "맞추는 중…" : `${current}페이지`}
             </button>
-            <button className="btn" disabled={compiling} onClick={() => void compile(all)}>
+            <button className="btn" disabled={compiling} onClick={() => void refit(all)}>
               전체 {total}페이지
             </button>
           </div>
           <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-            저장된 콘티에서 프롬프트를 다시 컴파일합니다. 그림은 바뀌지 않습니다.
+            콘티의 모양에 맞춰 칸막이를 다시 고릅니다. 프롬프트는 그 결과에서 바로 다시 컴파일됩니다.
           </span>
         </div>
 

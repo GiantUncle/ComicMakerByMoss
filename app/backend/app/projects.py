@@ -71,10 +71,7 @@ def _norm_episode_pages(n: object) -> int:
         v = int(n)  # type: ignore[arg-type]
     except Exception:
         v = 12
-    v = max(1, min(32, v))
-    if v < 4:
-        return 4
-    return max(4, min(32, round(v / 4) * 4))
+    return max(4, min(32, v))
 
 
 # ------------------------------------------------------------------- models

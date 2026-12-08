@@ -85,7 +85,7 @@ The key change is not the numbering itself; it is the responsibility split:
 
 - `source/novel.txt`
 - `project.json`: canvas tier, reading direction, languages, art style,
-  `panels.min/max`, **`episode_pages` (target page count, multiple of 4)**
+  `panels.min/max`, **`episode_pages` (target page count)**
 - `bible/characters.json` and the approved reference sheets
 - the previous block's contis, for continuity (screen sides, props, time)
 

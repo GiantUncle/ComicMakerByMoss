@@ -64,7 +64,7 @@ def main() -> int:
                 problems.append(f"missing tool {want}")
         print(f"tools/list: {len(names)} (verify_run, stages_contract present)")
 
-        con = call("stages_contract", {"stage": "manga-5-conti"})
+        con = call("stages_contract", {"stage": "manga-4-conti"})
         print(f"contract: stage={con.get('stage')} n={con.get('n')} per_block={con.get('per_block')} "
               f"produces={con.get('produces')}")
         if not (con.get("contract") or "").strip():

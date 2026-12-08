@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "source": [
+    "Manga panel grammar, distilled from working mangaka guidance: a typical page holds 5-7 panels (never more than 8); the first cut of a scene establishes the space; the shots alternate wide -> close -> wide; the last cut in reading order carries the page-turn hook.",
+    "A page is about a number of moments, not a binary kind: zero (an even sequence), one (one dominant beat), two (a confrontation, a before/after, or two people met together) or, rarely, three. The page type says what the page does in the story; the focus list says how many moments carry it. They are independent."
+  ],
+  "project_defaults": {
+    "max_panels": 8,
+    "max_focus_cuts": 3,
+    "focus_share_by_cuts": {
+      "3": [0.36, 0.41],
+      "4": [0.29, 0.33],
+      "5": [0.24, 0.28]
+    },
+    "texts_per_page_max": 5
+  },
+  "rules": {
+    "focus_cuts": "focus_cuts is the list of cuts the page is about: 0 to 3 panel numbers. It comes from the page's beat in the approved plan (focus_count), never from page_type. Zero means no cut leads and every cut is cut evenly. Two means both moments carry the page: those two cuts are the largest and within 10% of each other. Three is rare and only when the source gives three parallel images.",
+    "focus_share": "with ONE focus cut the lead is capped at the fair share + 8 points: 3 cuts 41%, 4 cuts 33%, 5 cuts 28%. The 1/3-1/2 big panel belongs to a 3-cut impact page, not to every page. With two or three focus cuts there is no single big panel: the named cuts are the largest and equal within 10%.",
+    "focus_shot": "a focus cut is a close or medium shot (大ゴマは寄り); a character_intro may use one wide full-body shot.",
+    "shots": "cut 1 establishes the place unless the page continues an action; never two consecutive cuts with the same shot; a focus cut is close, a background cut is wide.",
+    "spatial": "a page that carries two or more characters needs at least one shared frame: two or more of them in the same cut, whatever the shot size, showing how they sit, stand or face each other. Background is not required for this cut. A place change is a separate shot: it shows the new place and may include the characters or not. The shared frame's position is free - it need not be cut 1, and it need not be the focus. Three single-face cuts in a row must not pass without one.",
+    "texts": "one text per source utterance or narration; never invent a line; split a long line at a sentence end only.",
+    "text_box": "every text declares its own bbox inside its cut and the canvas; it must not touch a face or cover a figure's body, and its ratio may not exceed 2.5:1. A missing box is an error, never a prompt to auto-place.",
+    "lettering_density": "a page's lettering load is a measured STANDARD, not a gate. Two references: 14 drama pages (5.9 balloons, 0.3 narration, 1.0 SFX over 4.9 cuts, ~78 chars) and 8 romcom pages (7.1 balloons, 0.75 narration, 1.6 SFX over 4.0 cuts, ~80 chars). More balloons means fewer characters each; total reading load stays about the same, so judge load and split together, never balloon count alone. Normal: 4 balloons/page, one carrier per cut, SFX on 70% of pages, 10-18 chars per balloon, 8-12% lettering area; drama 5-6 balloons over 4-5 cuts, romcom 6-7 over 3-4, a quiet page 1 balloon + 2-3 SFX. A deliberately silent page (sneak, walk, empty room) may carry zero balloons - that is allowed. The checks are WARNINGS, never errors: lettering.too-sparse, lettering.few-balloons (under 0.4 per cut), lettering.reading-load (under 40 chars), lettering.no-sfx, lettering.balloon-coverage, lettering.sfx-coverage. Never invent dialogue or add a balloon just to clear a warning. Long lines split at a sentence end into connected balloons.",
+    "balloon_shape": "horizontal writing (vertical:false): the balloon is WIDER than tall (w > h); vertical writing (vertical:true): taller than wide (h > w). A tall oval belongs to vertical lettering and must not be copied onto horizontal text. Either way the ratio is at most 2.5:1. A horizontal text in a tall box is text.bad-orientation.",
+    "balloon_placement": "single figure: above the head or on the side away from the gaze, never on the face or body; two-shot: the outer sides only, the corridor between the two faces stays clear (no balloon between them); object cut: left or right of the centred object, at the object's own height; background/establishing cut: the narration box sits in the top reading-start corner (RTL top-right); SFX sits on the art at the source of the sound, clear of every carrier. The balloon tail is drawn by the balloon library (comicaljs) from the shape and the speaker's face - the conti does not declare a tail.",
+    "layout_change": "a layout is panel geometry, not lettering. Re-pick a page's layout only when no catalog layout satisfies the cut count, focus and shapes, or the page plan changed. A balloon on a face/body, a box over 2.5:1 or a crowded line is fixed in the text: move the bbox, split the line, move it to another cut, then adjust that cut's weight. Never swap the whole page layout for one cut's text problem.",
+    "hook": "the last cut in reading order is the page-turn hook (reaction, reveal or unanswered line)."
+  },
+  "page_types": {
+    "character_intro": {
+      "cuts": [4, 5],
+      "focus_hint": "the cut that shows the character's face, body and clothes",
+      "shots": ["establishing", "wide", "medium", "close", "insert"],
+      "texts": 3
+    },
+    "dialogue": {
+      "cuts": [4, 5],
+      "focus_hint": "the cut carrying the decisive line",
+      "shots": ["medium", "close", "medium", "close", "insert"],
+      "texts": 4
+    },
+    "debate": {
+      "cuts": [4, 5],
+      "focus_hint": "the cut where the exchange turns",
+      "shots": ["medium", "medium", "close", "close", "insert"],
+      "texts": 4
+    },
+    "reaction": {
+      "cuts": [3, 4],
+      "focus_hint": "the close-up",
+      "shots": ["wide", "close", "insert", "wide"],
+      "texts": 1
+    },
+    "reveal": {
+      "cuts": [3, 4],
+      "focus_hint": "the reveal itself",
+      "shots": ["medium", "wide", "close", "insert"],
+      "texts": 2
+    },
+    "action": {
+      "cuts": [4, 5],
+      "focus_hint": "the impact",
+      "shots": ["wide", "medium", "close", "wide", "close"],
+      "texts": 2
+    },
+    "transition": {
+      "cuts": [3, 4],
+      "focus_hint": "the turn that carries the time or place change, when the page has one",
+      "shots": ["establishing", "insert", "medium", "wide"],
+      "texts": 1
+    },
+    "montage": {
+      "cuts": [5, 5],
+      "focus_hint": "the image that names the passing time, when the page has one",
+      "shots": ["wide", "medium", "insert", "medium", "wide"],
+      "texts": 1
+    },
+    "process": {
+      "cuts": [5, 5],
+      "focus_hint": "the step that matters, when the page has one",
+      "shots": ["medium", "close", "insert", "close", "medium"],
+      "texts": 2
+    }
+  }
+}

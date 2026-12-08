@@ -4,11 +4,10 @@
  * 1 스토리 (episode)
  * 2 프로젝트 설정 (project)
  * 3 캐스트 (project)
- * 4 레퍼런스 시트 (project)
- * 5 콘티 (episode)      — AI가 스토리를 페이지로 나누고 컷·모양·대사·연출을 설계.
+ * 4 콘티 (episode)      — AI가 스토리를 페이지로 나누고 컷·모양·대사·연출을 설계.
  *                         페이지 계획은 이 콘티에서 자동 파생되므로 같은 화면에서
  *                         함께 보여준다 (별도 단계·메뉴가 아니다).
- * 6 레이아웃 (episode)   — 콘티의 모양에 맞춰 칸막이를 맞추고, 원고·프롬프트까지
+ * 5 레이아웃 (episode)   — 콘티의 모양에 맞춰 칸막이를 맞추고, 그 페이지를 본다.
  *
  * Internal creation state may still use step 1 in the wizard when no project exists.
  */
@@ -54,27 +53,19 @@ export const MANGA_STEPS: StepMeta[] = [
   },
   {
     n: 4,
-    label: "레퍼런스 시트",
-    scope: "project",
-    blurb:
-      "인물마다 기준 시트 문장을 만드는 단계입니다. 이미지 모델이 붙었을 때 이걸 기준 삼아 그립니다. 이미 시트가 있는 인물은 새로 만들지 않습니다.",
-    stages: ["manga-4-refsheets"],
-  },
-  {
-    n: 5,
     label: "콘티",
     scope: "episode",
     blurb:
-      "스토리를 페이지로 나누고 컷을 실제로 설계하는 단계입니다. 페이지마다 성격(page_type) · 리듬 · 포커스 컷 · 컷마다 필요한 모양(shape)을 정하고, 샷 · 앵글 · 행동(beat)과 대사·내레이션·효과음 3개국어를 적습니다. 레이아웃 템플릿은 여기서 고르지 않습니다 — 컷과 모양이 먼저이고, 칸막이는 그다음 단계가 맞춥니다. 4페이지씩 블록으로 만듭니다. 페이지 계획(페이지 수·역할·읽기 상태·넘김 훅·컷 모양 검사)은 이 콘티에서 자동으로 파생되어 같은 화면 아래에 함께 표시됩니다.",
-    stages: ["manga-5-conti"],
+      "스토리를 페이지로 나누고 컷을 실제로 설계하는 단계입니다. 페이지마다 성격(page_type) · 리듬 · 포커스 컷 · 컷마다 필요한 모양(shape)을 정하고, 샷 · 앵글 · 행동(beat)과 대사·내레이션·효과음 3개국어를 적습니다. 패널 안의 인물·표정·배경·대사는 전부 여기서 정합니다. 레이아웃 템플릿은 여기서 고르지 않습니다. 페이지 계획은 이 콘티에서 자동으로 파생됩니다.",
+    stages: ["manga-4-conti"],
   },
   {
-    n: 6,
+    n: 5,
     label: "레이아웃",
     scope: "episode",
     blurb:
-      "콘티가 요구한 모양에 맞춰 실제 칸막이를 고르는 단계입니다. 포커스 컷이 가장 큰 패널이 되고 각 컷의 shape를 만족하는 카탈로그 레이아웃을 찾아 패널 상자를 만들고, 이어서 만화가가 페이지를 그리고 코드가 MOSS-Image 프롬프트로 내보냅니다. 맞는 레이아웃이 없으면 페이지를 억지로 끼우지 않고 실패로 보고합니다.",
-    stages: ["manga-7-layout", "manga-8-artwork", "manga-9-prompts"],
+      "콘티가 요구한 모양에 맞춰 실제 칸막이를 고르는 단계입니다. 포커스 컷이 가장 큰 패널이 되고 각 컷의 shape를 만족하는 카탈로그 레이아웃을 찾아 패널 상자를 만듭니다. 페이지별 칸막이·읽기 순서·프롬프트를 이 화면에서 보고, 필요하면 다시 맞춥니다.",
+    stages: ["manga-5-layout"],
   },
 ];
 
@@ -110,14 +101,6 @@ export const COMIC_STEPS: StepMeta[] = [
   },
   {
     n: 4,
-    label: "레퍼런스 시트",
-    scope: "project",
-    blurb:
-      "인물마다 기준 시트 문장을 만드는 단계입니다. 만화와 같은 방식입니다.",
-    stages: ["manga-4-refsheets"],
-  },
-  {
-    n: 5,
     label: "순간 계획",
     scope: "episode",
     blurb:
@@ -125,7 +108,7 @@ export const COMIC_STEPS: StepMeta[] = [
     stages: ["comic-5-plan"],
   },
   {
-    n: 6,
+    n: 5,
     label: "장면",
     scope: "episode",
     blurb:
@@ -133,7 +116,7 @@ export const COMIC_STEPS: StepMeta[] = [
     stages: ["comic-6-scene"],
   },
   {
-    n: 7,
+    n: 6,
     label: "프롬프트",
     scope: "episode",
     blurb:

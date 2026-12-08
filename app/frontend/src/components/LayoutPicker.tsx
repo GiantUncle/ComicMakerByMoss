@@ -101,7 +101,7 @@ export default function LayoutPicker({
   if (shown.length === 0) {
     return (
       <p className="muted" style={{ fontSize: "var(--text-sm)", margin: 0 }}>
-        컷 {panels}개 · {split === "even" ? "순서" : "한 주제"} 조건의 배치가 없습니다.
+        컷 {panels}개 · {split === "even" ? "균등 분할" : "한 컷 중심"} 조건의 배치가 없습니다.
         컷 수를 바꾸거나 {extensions ? "" : "확장 풀을 켜"} 보세요.
       </p>
     );
@@ -112,8 +112,8 @@ export default function LayoutPicker({
       <div className="between">
         <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
           {split === "even"
-            ? "순서 페이지 — 컷이 고르게 이어집니다"
-            : "한 주제 페이지 — 한 컷이 그 주제를 담습니다"}{" "}
+            ? "균등 페이지 — 컷이 고르게 이어집니다"
+            : "포커스 페이지 — 한 컷이 장면을 담습니다"}{" "}
           · 컷 {panels}개 · 총 {shown.length}종
         </span>
         <div className="row" style={{ gap: "var(--s-2)" }}>

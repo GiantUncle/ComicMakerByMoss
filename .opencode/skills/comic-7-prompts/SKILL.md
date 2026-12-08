@@ -10,8 +10,8 @@ description: Run once per episode block. Compiles each page's still frame into a
 `projects/<slug>/episodes/<ep>/prompts/page-NNN.negative.txt`.
 **Gate** — none; the block is done when every page validates with no error.
 
-This stage is deterministic. It writes nothing itself: it joins the frame the
-scene drew with the canvas, and emits the prompt.
+This stage is deterministic. It writes nothing itself: it joins the stored frame
+with the canvas, and emits the prompt.
 
 ## Steps
 

@@ -1,6 +1,6 @@
 ---
 name: Start Wizard
-description: Guided one-step-at-a-time setup for a MOSS-Image manga or comic project. Asks the output mode, where the story comes from, the language and reading direction, the cast, the reference sheets and the panel layout — one phase per message, every question defaulted — and records the answers in projects/<slug>/wizard.json. Use when the user says "start", "start wizard", "make a manga / comic", "continue a project", or invokes the skill with nothing decided yet.
+description: Guided one-step-at-a-time setup for a MOSS-Image manga or comic project. Asks the output mode, where the story comes from, the language and reading direction, the cast and the panel layout — one phase per message, every question defaulted — and records the answers in projects/<slug>/wizard.json. Use when the user says "start", "start wizard", "make a manga / comic", "continue a project", or invokes the skill with nothing decided yet.
 ---
 
 # Start Wizard
@@ -29,12 +29,11 @@ it.
     "detail_panels": false,              // allow small, detailed cuts (5+ / insets)
     "cut_mode": "balanced",
     "cast_source": "from_text",
-    "sheet_source": "prompt_only",
     "layout_mode": "balanced"
   },
-  "project_settled": ["bible", "sheets"],
+  "project_settled": ["bible"],
   "episodes": [
-    { "id": "ep01", "phase": 7, "settled": ["source", "conti"] }
+    { "id": "ep01", "phase": 6, "settled": ["source", "conti"] }
   ],
   "updated": "2026-11-05"
 }
@@ -72,14 +71,13 @@ open with what you found.
 | no episodes yet | project open, no story | Phase 2 |
 | an episode's `source/APPROVED` missing | that episode needs a story | Phase 2 for it |
 | `bible/APPROVED` missing | cast not locked | Phase 4 |
-| `bible/SHEETS_APPROVED` missing | sheets not settled | Phase 5 |
-| an episode's `plan/APPROVED` missing | that episode needs a plan | Phase 6 |
-| some pages built | building | Phase 7, first incomplete block |
+| an episode's `plan/APPROVED` missing | that episode needs a plan | Phase 5 |
+| some pages built | building | Phase 6, first incomplete block |
 
 ```
 I found one project:
   talk-show — manga
-    project   set · bible approved (5) · sheets approved (5)
+    project   set · bible approved (5)
     ep01      12 pages — plan approved, 12 of 12 built
     ep02      16 pages — plan approved, 4 of 16 built
 
@@ -95,11 +93,10 @@ Continue ep02, or start a new episode?
 | 2 Story | **episode** | the episode id and title, and where its story comes from |
 | 3 Settings | project | languages, reading, canvas, style, panel range, cut mode |
 | 4 Cast | project | who is in this episode — extends the pool |
-| 5 Sheets | project | how references are made — only the missing ones |
-| 6 Conti | **episode** | how long the episode is, then review the cuts and rhythm |
-| 7 Build | **episode** | confirm each 4-page block |
+| 5 Conti | **episode** | how long the episode is, then review the cuts and rhythm |
+| 6 Build | **episode** | confirm each 4-page block |
 
-Phases 1, 3, 4 and 5 run **once per project**. Phases 2, 6 and 7 run **once per
+Phases 1, 3 and 4 run **once per project**. Phases 2, 5 and 6 run **once per
 episode**: on the first episode they follow phase 1 in order, and on a later
 episode they start again at phase 2.
 
@@ -140,7 +137,7 @@ Q2.2 Do you have this episode's story, or only an idea?
   4. An outline — you expand it into prose
 ```
 
-Then set `story_route`. The wizard does not write the source.
+Then set `story_route`.
 
 ### Phase 3 — Settings
 
@@ -213,37 +210,26 @@ Q4.1 Who is in it?
 
 Record the choice in `cast_source`.
 
-### Phase 5 — Sheets
+### Phase 5 — Conti (per episode)
 
 ```
-Q5.1 How should the reference images be made?
-  1. write the sheet prompt now; render later   [default]
-  2. I'll provide the images myself
-  3. no reference images — text descriptors only
-```
-
-### Phase 6 — Conti (per episode)
-
-```
-Q6.1 How long should this episode be?
+Q5.1 How long should this episode be?
     1. estimate it from the story   [default]
     2. aim for about N pages
 ```
 
 ```
-Q6.2 Review the conti.   (print it first)
+Q5.2 Review the conti.   (print it first)
   a. approve                                   [default]
   b. I want a different page count
   c. a page's cuts or rhythm are wrong — tell me the number
   d. a page's shape is wrong (tall/wide/square/close)
 ```
 
-The page count is a multiple of 4 inside the panel range from Q7.
-
-### Phase 7 — Build (per block)
+### Phase 6 — Build (per block)
 
 ```
-Q7.1 Review block N (pages A-D).   (print the contis first)
+Q6.1 Review block N (pages A-D).   (print the contis first)
   a. build all four                 [default]
   b. change a page before building
   c. rebuild one page
@@ -274,14 +260,12 @@ projects/<slug>/
   project.json                           PROJECT
   bible/characters.json                  PROJECT
   bible/APPROVED                         gate
-  bible/characters/<name-slug>/sheet.*   PROJECT
-  bible/SHEETS_APPROVED                  gate
   episodes/<ep>/episode.json             EPISODE
   episodes/<ep>/source/novel.txt         EPISODE
   episodes/<ep>/source/APPROVED          gate
   episodes/<ep>/pages/page-NNN.conti.json  EPISODE
   episodes/<ep>/pages/page-NNN.sheet.json  EPISODE
-  episodes/<ep>/pages/page-NNN.art.json    EPISODE
-  episodes/<ep>/prompts/page-NNN.prompt.txt    EPISODE
-  episodes/<ep>/prompts/page-NNN.negative.txt  EPISODE
 ```
+
+The prompt is compiled from the conti + sheet when an image is generated; it is
+not a stored stage artifact.

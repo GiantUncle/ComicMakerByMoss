@@ -279,6 +279,8 @@ def post_page(body: PageIn) -> dict[str, Any]:
     scale = height / tier_size(proj_tier)[1]
     _attach_fonts(page_model, conti, scale)
     _attach_refs(page_model, conti, scale)
+    tpl_id = str((conti.get("layout") or {}).get("template_id") or "").split("#")[0]
+    meta = next((r for r in build.layout_index() if r["id"] == tpl_id), None)
     return {
         "lang": lang,
         "tier": tier,
@@ -286,6 +288,10 @@ def post_page(body: PageIn) -> dict[str, Any]:
         "negative": build.negative(build.negative_style(project)),
         "preview": page_model,
         "layout": conti.get("layout", {}),
+        "layout_meta": ({k: meta[k] for k in
+                         ("name", "usage", "frequency", "page_types",
+                          "origin", "family") if k in meta} if meta else {}),
+        "page_type": conti.get("page_type"),
         "split": conti.get("split", "sequence"),
         # the page's reading direction, so the editor can show it instead of
         # leaving it implicit in the project file

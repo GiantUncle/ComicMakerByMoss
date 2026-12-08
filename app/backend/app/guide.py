@@ -13,6 +13,37 @@ GUIDE = {
         "verify_run. Never open project files on disk - if a need has no tool, "
         "the tool surface is what gets fixed."
     ),
+    "session_start": {
+        "what_this_is": (
+            "You are continuing a project. Read the current state, then do the "
+            "first unfinished stage. This is a runbook, not a history and not "
+            "a report of what happened before."
+        ),
+        "read": [
+            "projects_get {slug} - the settings and languages",
+            "stages_status {slug, episode} - the ordered stages, gates and the first one not done",
+            "layouts_health {slug, ep} - before any layout work",
+        ],
+        "then": [
+            "1. Take the first stage whose state is not done in stages_status.",
+            "2. Read its contract: stages_contract {stage}.",
+            "3. Run it: stages_run (dry=true when the stage needs a model reply; write the reply, call again with reply=).",
+            "4. Run verify_run {slug, episode}. A stage is done only when its gate is approved and its domain has no error.",
+            "5. If an issue names a page and a domain, fix that page or content and re-run the stage; never change the checker, a threshold, or the catalog to silence it.",
+        ],
+        "layout": (
+            "Call layouts_health first. If ok is false, rebuild the catalog "
+            "(tools/build_layout_catalog.py); do not reorder cuts. The layout "
+            "picker ranks by page_type -> usage (design-layout-catalog.md "
+            "§6.3). A fallback is allowed only when the source pattern has no "
+            "layout at that page's cut count - for example 5-cut reaction or "
+            "transition, 4-cut reveal."
+        ),
+        "never": (
+            "Never edit project files on disk, never invent a layout id, never "
+            "write a page the checker has not seen."
+        ),
+    },
     "read_state": {
         "projects_list": "every project and its episodes",
         "projects_get": "one project's settings",
@@ -24,7 +55,7 @@ GUIDE = {
         "stages_contract": "the rules of one stage, before running it",
         "stages_review": "a stage's current output and its validation",
         "derive_page": "one stored page rebuilt for a language and tier: cuts, figures, lettering, compiled prompt",
-        "derive_templates": "the active layout catalog (99 real layouts after near-duplicate pruning) with origin, frequency, usage, restriction group, dominant cut and polygons. Use only an id it returns; never invent one, one composition per episode",
+        "derive_templates": "the active layout catalog (the curated 79 main + the non-duplicate extensions) with origin, frequency, usage, restriction group, dominant cut and polygons. Use only an id it returns; never invent one, one composition per episode",
         "derive_tiers": "canvas tiers and their sizes",
         "pages_get": "one page artifact (conti, sheet, art, prompt) or all of them",
         "bible_get": "the project's cast pool",
@@ -38,12 +69,13 @@ GUIDE = {
         "stages_retake": "re-run a stage scoped to pages, cuts, ids or a note",
         "stages_retake_cut": "rewrite one cut, then rebuild its page",
         "stages_retemplate": "swap a page's layout template (a named one) and rebuild it",
-        "stages_plan_template": "set a page's layout template in its conti (stage 7; the plan holds no layout)",
+        "stages_plan_template": "set a page's layout template in its conti (stage 4; the plan holds no layout)",
         "layouts_search": "candidate layouts for a cut count and a focus cut, from the precomputed index: each carries its cut order, every cut's share, and whether it is rows / columns / mixed",
-        "pages_relayout": "pick a page's cut layout from the catalog and write it, then rebuild its cut sheet: main first, an extension only when it adds a shape, focus cut in the largest panel, rows by default, no adjacent repeat and no horizontal-three window violation",
+        "layouts_health": "the main catalog's completeness: expected vs active main count, the five-cut counts, and any missing main ids. If ok is false, rebuild the catalog (tools/build_layout_catalog.py); never change pages to fit a broken catalog",
+        "pages_relayout": "pick a page's cut layout from the catalog and write it, then rebuild its cut sheet: main first, an extension only when it adds a shape, focus cut in the largest panel, rows by default, no adjacent repeat and no horizontal-three window violation. Use it only when the panel geometry cannot satisfy the cut count/focus/shapes or the page plan changed — never to fix a balloon on a face or a box over 2.5:1",
         "pages_rewrap": "recompute only a text's line breaks from its words and its box width, never moving the box",
         "stages_orchestrate": "run the stage table in order, stopping where a human must decide",
-        "pages_lettering": "re-author every text box of an episode (or pages) from its cut's composition; an object cut keeps the object centred and moves the lettering left/right only, a character cut keeps the faces clear, a background cut is a place",
+        "pages_lettering": "place only texts that have no declared bbox; a declared box is the truth and is kept exactly. A text must carry its own bbox: missing is text.not-placed, not a prompt to auto-place",
         "derive_preview": "draw a compiled prompt without storing anything",
         "derive_comic_page": "recompile one comic page in a language",
         "illustration_generate": "run the illustration pipeline",
@@ -57,7 +89,7 @@ GUIDE = {
         "projects_assessment_run": "assess the novel and propose the episode's page count, panel range and page breakdown (dry=true returns the prompt; reply= writes it; apply=true copies the values into project.json)",
         "projects_wizard_patch": "the wizard's answers",
         "pages_put": "write one page artifact - an edit that has no stage of its own",
-        "pages_reorder_cut": "move a cut to another position in a page's reading order; focus_cut and every text panel_ref follow, and the old layout is cleared so stage 7 re-picks",
+        "pages_reorder_cut": "move a cut to another position in a page's reading order; focus_cuts and every text panel_ref follow, and the old layout is cleared so stage 5 re-picks",
         "bible_put": "the cast pool",
         "bible_upsert_card": "one cast card",
         "bible_delete_card": "remove a cast card",
@@ -71,13 +103,19 @@ GUIDE = {
     },
     "check": {
         "verify_run": (
-            "the whole episode against the pipeline's own checkers: pass "
-            "slug+episode. It returns ok, error_count, warning_count and one "
-            "entry per script in parts, each with its issues (level, code, "
-            "where, message). Fix the causes, never the reported symptom, and "
-            "run it again until it is clean."
+            "the whole episode through the validation core: pass slug+episode. "
+            "It returns ok, error_count, warning_count, problems, domains and "
+            "parts. Every issue carries level, code, page, domain, where and "
+            "message. A checker crash is a verify.checker-failed error, never "
+            "0/0. Fix issue.page's domain, re-run the stage, then verify again."
         ),
         "stages_review": "a single stage's validation, when deciding on a retake",
+    },
+    "verification": {
+        "core": "app/backend/app/validation/ owns the rules: layout, lettering, flow, composition, objects, captions.",
+        "issue": "level, code, page, domain, where, message. page and domain are authoritative; do not parse where.",
+        "crash": "verify.checker-failed is an error; never treat a failed checker as clean or 0/0.",
+        "loop": "fix the page/content named by issue.page/domain, re-run that stage, then verify_run; never change a checker or a threshold to pass.",
     },
     "watch": {
         "projects_events": "the project's live feed (SSE): stage start/end and every write, by the UI or an agent",
@@ -85,7 +123,7 @@ GUIDE = {
     "run_order": [
         "NEW PROJECT FROM A NOVEL: follow `story_intake` before any setting. Ask for the novel (paste or file path), save it as the episode source, assess it, report the measured band AND the actual breakdown count to the human, let them confirm or override, apply, then continue to the project settings.",
         "read: mcp_guide, projects_get, stages_status",
-        "conti-first: 1 source -> 2 project -> 3 bible -> 4 ref sheets -> 5 conti (model: the cuts, focus, shapes and dialogue) -> 6 page plan (derived automatically inside every conti run; never run it by hand) -> 7 layout (fits the conti's shapes) -> 8 artwork -> 9 prompts (derived)",
+        "conti-first: 1 source -> 2 project -> 3 cast (appearance is final here) -> 4 conti (model: panel content, cuts, focus, shapes and dialogue; the page plan is derived inside every conti run) -> 5 layout (fits the conti's shapes; ranks the catalog by the page_type -> usage rule, design-layout-catalog.md §6.3) -> image generation (the prompt is compiled from the conti + sheet, never a numbered stage)",
         "ORDER: write EVERY conti block (1..N, all episode pages). The page plan is re-derived after each conti write, and its gate appears by itself once the last page exists; a plan made from a few pages is a progress report, never approved.",
         "the page count is an AI judgement: after the story exists, run projects_assessment_run (dry=true, then reply=) — it proposes episode_pages, panel_range and a page-by-page breakdown with reasons; apply=true writes them into project.json, and the human approves or overrides before the conti",
         "read the stage's rules: stages_contract {stage}",
@@ -110,20 +148,40 @@ GUIDE = {
         "reading flow is a mirrored Z: RTL right-to-left/top-to-bottom, LTR the mirror; doubling back is flow.reversed and moving upward is flow.up, and a character keeps its screen side while the location is unchanged",
         "a cut is balanced: its mass sits on both sides; three or more entities on one line need a central object that fills the cut (`object_scale`); an outer-edge figure looking outward needs `intent`; consecutive cuts vary their rhythm",
         "a cut ends on the left half and the next row starts on the right (RTL; mirror for LTR) - the link between rows resets to the reading side, it never continues across",
-        "the layout catalog is 99 real layouts (source + extensions, after near-duplicate pruning); pick main first, use an extension only for a shape it adds; five panels is the base (60%), four/six secondary, two/three impact; the picker draws from JSON, not stored previews; never invent an id or add a layout to make a page fit",
+        "the active catalog is the curated 79 main + the non-duplicate extensions; pick main first, use an extension only for a purpose the main lacks; five panels is the base (60%), four/six secondary, two/three impact; the picker draws from JSON, not stored previews; never invent an id or add a layout to make a page fit; page_type -> usage is the selection rule (§6.3)",
         "layout policy: horizontal-three needs a 4-page gap and at most 3 per 20 pages, adjacent identical is an error, diagonal pages at most 1 per 20, and five panels is the most common count in a 20+ page plan",
-        "conti-first: the conti owns the page break, the cuts, page_type, rhythm, focus_cut and each cut's shape; the page plan is derived from the conti and may not carry template_suggestion/panel_target; the layout stage fits panels to the conti's shapes and never chooses the story",
+        "conti-first: the conti owns the page break, the cuts, page_type, rhythm, focus_cuts and each cut's shape; the page plan is derived from the conti and may not carry template_suggestion/panel_target; the layout stage fits panels to the conti's shapes and never chooses the story",
         "failures are reported, never silently auto-adjusted",
     ],
+    "lettering_load": {
+        "what": "How much lettering a page carries. This is a measured STANDARD, not a gate. A silent page — a sneak, a walk, an empty room — may carry zero balloons. Every check below is a WARNING, never an error: it reports the count and the reference band so the author decides, and a warning is never 'fixed' by inventing dialogue the source does not have.",
+        "measured": {
+            "drama_reference": "14 pages: 5.9 balloons, 0.29 narration, 1.0 SFX over 4.9 cuts (~78 chars/page)",
+            "romcom_reference": "8 pages: 7.1 balloons, 0.75 narration, 1.6 SFX over 4.0 cuts (~80 chars/page)",
+            "note": "balloon count and characters per balloon trade off: more balloons means fewer characters in each. Total reading load per page stays about the same (~80 chars incl. SFX), so judge a page by load AND split, not by balloon count alone.",
+        },
+        "normal": "4 balloons/page average, one carrier per cut, SFX on 70% of pages, 10-18 chars per balloon, lettering 8-12% of the page. Drama 5-6 balloons over 4-5 cuts; romcom/gag 6-7 over 3-4 cuts; a quiet page 1 balloon + 2-3 SFX.",
+        "silent_page": "allowed. When the scene is deliberately silent, the sound belongs on the art (SFX) and the page must still not read as an empty storyboard. State it in the conti's story_job so the warning is understood, not padded with invented lines.",
+        "warnings": {
+            "lettering.too-sparse": "fewer carriers than cuts",
+            "lettering.few-balloons": "fewer than 0.4 speech balloons per cut",
+            "lettering.no-sfx": "an action/montage/process page with no SFX",
+            "lettering.reading-load": "under 40 characters on the page",
+            "lettering.balloon-coverage": "episode under 4 speech balloons per page",
+            "lettering.sfx-coverage": "SFX on under 70% of the episode's pages",
+        },
+        "fix": "split a long line at a sentence end into connected balloons, add the SFX the beat makes, or move a line to the cut where it lands. Never invent dialogue, never add a balloon to silence a warning, never turn the warning into an error.",
+    },
     "layout_failure": {
-        "when": "manga-7-layout reports 'no catalog layout fits' or a page fails layout.panel-share / layout.focus-share / layout.panel-too-small",
+        "when": "manga-5-layout reports 'no catalog layout fits' or a page fails layout.panel-share / layout.focus-share / layout.panel-too-small",
         "options": [
+            "0. layouts_health {slug, ep} FIRST. If ok is false, the main catalog lost layouts (main < the curated 79, five-cut < 56): rebuild it with tools/build_layout_catalog.py. Do not touch a page until this is true — a broken catalog makes a good page look impossible.",
             "1. layouts_search {panel_count, focus_panels, mode} — list the real layouts that can host this page's focus; pick one id, never invent one.",
-            "2. pages_reorder_cut {page, from_n, to_n} — move the focus beat to the cut position the layout makes dominant; focus_cut and text refs follow, the old layout is cleared.",
+            "2. pages_reorder_cut {page, from_n, to_n} — move the focus beat to the cut position the layout makes dominant; focus_cuts and text refs follow, the old layout is cleared.",
             "3. Change the page's cut count in the conti (merge two cuts or split one) and re-derive the plan.",
-            "4. A focus may lead the fair share by at most 8 points: 3 cuts cap ~41%, 4 cuts ~33%, 5 cuts ~28%, 6 cuts ~25%. Beyond that the other cuts cannot exist.",
+            "4. A focus may lead the fair share by at most 8 points: 3 cuts cap ~41%, 4 cuts ~33%, 5 cuts ~28%, 6 cuts ~25%. With two or three focus cuts there is no single lead: those cuts are the largest and within 10% of each other.",
         ],
-        "never": "never add or edit a catalog layout to make a page fit, never duplicate a composition, never force a balloon into a cut.",
+        "never": "never add or edit a catalog layout to make a page fit, never dedupe the curated main 79 against itself, never duplicate a composition, never force a balloon into a cut, and never swap a page's layout to fix a balloon on a face, a body overlap or a box over 2.5:1 — move the text box instead.",
     },
     "story_intake": {
         "trigger": (
@@ -138,19 +196,19 @@ GUIDE = {
             "4. Read the novel and count the distinct beats. A beat is one user-visible change — a demand, refusal, reveal, reversal, reaction, or a location/time cut that carries new information. A paragraph is not a beat.",
             "5. Read the calibration the dry prompt carries (manga-craft/templates/story-pacing.json): target = ceil4(chars / chars_per_page); floor = ceil4(beats / 2); ceiling = min(32, ceil4(beats)); recommended = clamp(target, floor, ceiling).",
             "6. Write a page-by-page breakdown at the count you are proposing, and report it to the human: measured chars, density, band (floor / recommended / ceiling), the actual number of pages in your breakdown, the cast and the content flags.",
-            "7. Ask for confirmation, then treat the answer as the source of truth: the band is advice. Any multiple of 4 in 4..32 is legal. A request for 30 is not a multiple of 4 — offer 28 or 32.",
+            "7. Ask for confirmation, then treat the answer as the source of truth: the band is advice. Any count in 4..32 is legal — four pages is only the recommended working block, so 21 is legal and its last block is simply short.",
             "8. If the human keeps your number, post the same breakdown. If they choose another, rewrite the breakdown to exactly that count (compress below the band, expand above it) and say so.",
             "9. Post it with projects_assessment_run {reply, apply:true} — this writes assessment.json and copies episode_pages + panel_range into project.json.",
-            "10. Project settings (stage 2), bible (3), ref sheets (4).",
-            "11. Stage 5 (conti) is per block of four pages: write EVERY block (1..ceil(page_total/4)) first. Do not run stage 7 after the first block.",
-            "12. The page plan is derived inside every conti write — never run stage 6 by hand. When every page has a conti, the plan is re-derived and plan/APPROVED is stamped automatically; before that it is a progress report and is never approved. Call manga-6-page-plan only to re-derive after deleting/repairing the plan file itself.",
-            "13. Then stage 7 layout, 8 artwork, 9 prompts.",
+            "10. Project settings (stage 2), bible (3). The cast card is the final appearance — there is no reference-sheet stage.",
+            "11. Stage 4 (conti) is per block of four pages: write EVERY block (1..ceil(page_total/4)) first. The layout follows the last block.",
+            "12. The page plan is derived inside every conti write — never run manga-6-page-plan by hand. When every page has a conti, the plan is re-derived and plan/APPROVED is stamped automatically; before that it is a progress report and is never approved. Call manga-6-page-plan only to re-derive after deleting/repairing the plan file itself.",
+            "13. Then stage 5 layout. The prompt is compiled from the conti + sheet when the image is generated — there is no artwork or prompt stage.",
         ],
         "report_template": (
             "이 원고는 {chars}자, 대사 {share}% ({density})입니다. "
             "권장 밴드는 하한 {floor} · 표준 {recommended} · 상한 {ceiling}페이지이고, "
             "제 브레이크다운은 실제로 {chosen}페이지입니다. {chosen}페이지로 갈까요, "
-            "아니면 다른 수(4의 배수, 4~32)로 할까요?"
+            "아니면 다른 수로 할까요?"
         ),
         "honesty": (
             "Report the number your breakdown actually has. Never say 16 while "
@@ -158,9 +216,8 @@ GUIDE = {
             "character budget said 16 — and explain which beats forced it."
         ),
         "override": (
-            "The floor and ceiling are guidelines, not gates. The only hard rules "
-            "are a multiple of 4 and 4..32. An override outside the band is a "
-            "warning in the assessment, never an error."
+            "The floor and ceiling are guidelines, not gates: an override "
+            "outside the band is a warning in the assessment, never an error."
         ),
         "settings_defaults": {
             "mode": "manga",
@@ -188,7 +245,7 @@ GUIDE = {
             "cut mode: balanced",
             "art style: fkey_painterly",
             "episode_pages: the approved breakdown count (16 here)",
-            "then: cast (bible), reference sheets, conti",
+            "then: cast (bible), conti, layout",
         ],
     },
     "subject_rule": {

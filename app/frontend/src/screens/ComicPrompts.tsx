@@ -74,7 +74,7 @@ export default function ComicPrompts({
     return (
       <div className="stack">
         <Note tone="warn">
-          이 페이지의 프롬프트가 아직 없습니다. 6단계(장면)를 실행하면 이어서 프롬프트가 만들어집니다.
+          이 페이지의 프롬프트가 아직 없습니다. 5단계(장면)를 실행하면 이어서 프롬프트가 만들어집니다.
         </Note>
         <Note tone="bad">{error}</Note>
       </div>
@@ -182,7 +182,7 @@ export default function ComicPrompts({
                 showGrid={show.grid}
               />
             ) : (
-              <EmptyState title="미리보기 없음" hint="6단계를 먼저 실행하세요." />
+              <EmptyState title="미리보기 없음" hint="5단계를 먼저 실행하세요." />
             )}
           </div>
         </div>

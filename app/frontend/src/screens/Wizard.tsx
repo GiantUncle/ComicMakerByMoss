@@ -15,25 +15,24 @@ import ComicPrompts from "./ComicPrompts";
 /**
  * The step screen.
  *
- * One step at a time, chosen from the left rail. Steps 1-2 are forms; 3-7 are
- * pipeline stages. Conti-first: the conti authors the cuts, the page plan is
- * derived from it, and the layout fits the conti's shapes.
+ * One step at a time, chosen from the production board. Steps 1-2 are forms;
+ * 3-5 are pipeline stages. Conti-first: the conti authors the cuts, the page
+ * plan is derived from it, and the layout fits the conti's shapes. The layout
+ * step is also the page view: the fitted panel boxes, the reading order and
+ * the compiled prompt, one page at a time.
  */
 
 const STAGE_STEP: Record<string, number> = {
   "manga-1-source": 1,
   "comic-1-brief": 1,
   "manga-3-bible": 3,
-  "manga-4-refsheets": 4,
-  "manga-5-conti": 5,
-  "comic-5-plan": 5,
+  "manga-4-conti": 4,
+  "comic-5-plan": 4,
   // the derived page plan belongs to the conti screen, not a step of its own
-  "manga-6-page-plan": 5,
-  "comic-6-scene": 6,
-  "manga-7-layout": 6,
-  "manga-8-artwork": 6,
-  "manga-9-prompts": 6,
-  "comic-7-prompts": 7,
+  "manga-6-page-plan": 4,
+  "comic-6-scene": 5,
+  "manga-5-layout": 5,
+  "comic-7-prompts": 6,
 };
 
 function readWizardUrl() {
@@ -98,12 +97,14 @@ export default function Wizard({
   const [note, setNote] = useState<string | null>(null);
   const [followLive, setFollowLive] = useState(true);
 
-  // manga now has six steps (the derived page plan shares the conti screen);
-  // comic still has seven. Both the last step and the page editor therefore
-  // depend on the mode, never on a hard-coded 7.
+  // manga has five steps (the derived page plan shares the conti screen);
+  // comic has six. Both the last step and the page editor therefore depend on
+  // the mode, never on a hard-coded number.
   const mode = project?.mode ?? "manga";
   const maxStep = Math.max(...stepsFor(mode).map((s) => s.n));
-  const editorStep = mode === "comic" ? 7 : 6;
+  // the page view is the last step: the layout page for manga, the prompt
+  // page for comic. Both are the place a page is inspected one at a time.
+  const editorStep = mode === "comic" ? 6 : 5;
 
   useEffect(() => {
     onSlug(slug);
@@ -371,13 +372,13 @@ export default function Wizard({
         />
       )}
 
-      {slug && project && (step === 3 || step === 4) && renderStage(stepMeta(step, mode)!.stages[0])}
+      {slug && project && step === 3 && renderStage("manga-3-bible")}
 
-      {slug && project && step === 5 && (mode === "comic"
+      {slug && project && step === 4 && (mode === "comic"
         ? renderStage("comic-5-plan")
         : (
           <>
-            {renderStage("manga-5-conti", { onPickCut: (p) => setPage(p) })}
+            {renderStage("manga-4-conti")}
             {/* the page plan is derived from the contis, so it is part of this
                 screen: no second menu, no second run button, no approval click */}
             <div className="card stack-tight" style={{ marginTop: "var(--s-4)" }}>
@@ -400,9 +401,12 @@ export default function Wizard({
           </>
         ))}
 
-      {slug && project && step === 6 && (mode === "comic"
+      {slug && project && step === 5 && (mode === "comic"
         ? renderStage("comic-6-scene")
         : (
+          /* the layout page: the fitted panel boxes, reading order and the
+             compiled prompt, one page at a time. The page list on the left is
+             the whole episode, so there is no second list above it. */
           <PromptEditor
             slug={slug}
             ep={ep ?? ""}
@@ -416,7 +420,7 @@ export default function Wizard({
           />
         ))}
 
-      {slug && project && step === 7 && mode === "comic" && (
+      {slug && project && step === 6 && mode === "comic" && (
         <ComicPrompts slug={slug} ep={ep ?? ""} pages={pages} lang={lang} onLang={onLang} tier={project.canvas?.tier ?? "M"} />
       )}
     </div>

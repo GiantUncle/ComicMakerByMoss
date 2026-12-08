@@ -168,7 +168,3 @@ inside the canvas? One frame only?
 - One `page-NNN.scene.json` per page of the block.
 - Each scene has a non-empty `scene` (80–150 words), a `style` line, an
   `anchor_of`, and three-language lettering with boxes inside the canvas.
-
-## Hand over
-
-Say the frames are drawn.

@@ -1,5 +1,5 @@
 ---
-name: Manga 3 Bible
+name: Manga Cast
 description: Builds the project's cast pool at projects/<slug>/bible/characters.json — each character with a name-slug id, anchor terms, one signature, one canonical appearance-only descriptor and the parts that descriptor is made of — and stamps bible/APPROVED. Extends the pool for a new episode. Use after project.json exists.
 ---
 
@@ -11,8 +11,7 @@ description: Builds the project's cast pool at projects/<slug>/bible/characters.
 **Gate** — `bible/APPROVED`.
 
 Character rules are in `../manga-craft/character-consistency.md` (R-A~R-E) and
-`../manga-craft/authoring-spec.md` §7. This skill owns the cast; it does not draw
-them.
+`../manga-craft/authoring-spec.md` §7.
 
 ## Steps
 
@@ -137,7 +136,3 @@ example instead of the story is wrong.
   (a character the story never names).
 - The episode's `cast` lists every character who appears in it, by slug.
 - `bible/APPROVED` exists.
-
-## Hand over
-
-Say the cast is locked.

@@ -46,6 +46,55 @@ def library() -> dict:
     return json.loads(_res("manga-craft/templates/layouts.json").read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def page_grammar() -> dict:
+    """The page grammar: page_type -> cut range, focus hint, shots, texts."""
+    return json.loads(
+        _res("manga-craft/templates/page-grammar.json").read_text(encoding="utf-8"))
+
+
+def page_blueprint(page_type: str, cut_range: tuple[int, int]) -> dict:
+    """What a page of this type must be, derived — never chosen by the author.
+
+    `focus_cuts` is NOT in the blueprint: the page type fixes the cut range,
+    the shot order and the text cap, while the number of moments the page is
+    about belongs to the page's beat (the plan's `focus_count`).
+    """
+    grammar = page_grammar()
+    spec = (grammar.get("page_types") or {}).get(str(page_type or ""), {})
+    lo, hi = spec.get("cuts", [cut_range[0], cut_range[1]])
+    lo = max(lo, cut_range[0])
+    hi = min(hi, cut_range[1])
+    if lo > hi:
+        lo, hi = cut_range
+    defaults = grammar.get("project_defaults") or {}
+    return {
+        "page_type": page_type,
+        "cuts": [lo, hi],
+        "focus_hint": spec.get("focus_hint"),
+        "max_focus_cuts": int(defaults.get("max_focus_cuts") or 3),
+        "focus_share": defaults.get("focus_share_by_cuts") or {},
+        "shots": list(spec.get("shots") or []),
+        "texts": int(spec.get("texts") or 3),
+        "rules": grammar.get("rules") or {},
+    }
+
+
+def focus_cuts_of(conti: dict) -> list[int]:
+    """The cuts this page is about, as a list (0..3 panel numbers).
+
+    Reads `focus_cuts`; a legacy `focus_cut`/`split` pair is tolerated so old
+    pages keep opening, but nothing writes that pair any more.
+    """
+    raw = conti.get("focus_cuts")
+    if isinstance(raw, list):
+        return [int(n) for n in raw if isinstance(n, int) or str(n).isdigit()]
+    legacy = conti.get("focus_cut")
+    if isinstance(legacy, int) and conti.get("split") != "even":
+        return [int(legacy)]
+    return []
+
+
 def is_ltr(project: dict[str, Any]) -> bool:
     return project.get("reading_direction") == "ltr"
 
@@ -299,6 +348,7 @@ def catalog_summary() -> list[dict]:
             "catalog_role": t.get("catalogRole"),
             "frequency": t.get("frequency"),
             "usage": t.get("usage") or [],
+            "page_types": page_types_for({"usage": t.get("usage") or []}),
             "restriction_group": t.get("restrictionGroup"),
             "diagonal": bool(t.get("diagonal")),
             "family": t.get("family"),
@@ -388,6 +438,7 @@ def _row_from_catalog(t: dict) -> dict:
         "catalog_role": t.get("catalogRole"),
         "frequency": t.get("frequency"),
         "usage": t.get("usage") or [],
+        "page_types": page_types_for({"usage": t.get("usage") or []}),
         "restriction_group": t.get("restrictionGroup"),
         "diagonal": bool(t.get("diagonal")),
         "base_template_id": t.get("baseTemplateId"),
@@ -458,6 +509,46 @@ def layout_index() -> list[dict]:
         })
     _LAYOUT_INDEX = out
     return out
+
+
+def main_catalog_health() -> dict:
+    """Is the active catalog still the curated main 79 + extensions?
+
+    The source catalog at `panel-templates-main.json` is the truth: its 79
+    layouts are read-only and must all survive the build. A dedupe pass once
+    compared main against itself and left 14 of 79, which made every five-cut
+    page look impossible. The layout stage checks this *before* it blames a
+    page, and points at the catalog build instead.
+    """
+    try:
+        raw = json.loads(_res(
+            "manga-craft/templates/panel-templates-main.json"
+        ).read_text(encoding="utf-8"))
+        expected = list(raw.get("templates") or raw.get("panels") or [])
+    except Exception:
+        expected = []
+    exp_ids = {str(t.get("id")) for t in expected}
+    exp_counts: dict[int, int] = {}
+    for t in expected:
+        n = int(t.get("panelCount") or len(t.get("panels") or []) or 0)
+        exp_counts[n] = exp_counts.get(n, 0) + 1
+    rows = layout_index()
+    main = [r for r in rows if r.get("origin") == "source"]
+    main_ids = {str(r.get("id")) for r in main}
+    main_counts: dict[int, int] = {}
+    for r in main:
+        n = int(r.get("panels") or 0)
+        main_counts[n] = main_counts.get(n, 0) + 1
+    missing = sorted(exp_ids - main_ids) if exp_ids else []
+    return {
+        "ok": bool(expected) and not missing,
+        "expected_total": len(expected),
+        "main_total": len(main),
+        "expected_by_panels": dict(sorted(exp_counts.items())),
+        "main_by_panels": dict(sorted(main_counts.items())),
+        "missing": missing,
+        "active_total": len(rows),
+    }
 
 
 def search_layouts(
@@ -707,6 +798,64 @@ def layout_policy(project: dict | None) -> dict:
     return {**DEFAULT_LAYOUT, **((project or {}).get("layout") or {})}
 
 
+# The source catalog's usage tags are a selection rule, not a label. This is
+# the inverse of docs/design-layout-catalog.md §6.3: a page's page_type names
+# the usages that fit it. The layout stage ranks candidates by this overlap, so
+# a dialogue page is not given a "Character entrance" breakout.
+PAGE_TYPE_USAGE: dict[str, set[str]] = {
+    "character_intro": {"Character entrance", "Full-length figure at a doorway",
+                        "Character emphasis", "Context and contrast",
+                        "Emotional response", "Establishing scenery"},
+    "dialogue": {"Dialogue", "Successive dialogue", "Action and reaction",
+                 "Context and reaction"},
+    "debate": {"Dialogue", "Successive dialogue", "Action and reaction",
+               "Tension", "Conflict"},
+    "reaction": {"Quiet reaction", "Quiet afterbeat", "Afterbeat",
+                 "Context and reaction", "Emotional response",
+                 "Strong contrast", "Scene contrast", "Elapsed time"},
+    "reveal": {"Major reveal", "Key beat", "Opening", "Tension",
+               "Sudden turn", "Strong contrast"},
+    "action": {"Action", "Action and reaction", "Key beat", "Tension",
+               "Sudden turn"},
+    "transition": {"Time break", "Time passage", "Breath-held pause",
+                   "Elapsed time", "Quiet afterbeat", "Scene contrast",
+                   "Establishing scenery"},
+    "montage": {"Everyday scene", "Small movements", "Sequence",
+                "Time passage"},
+    "process": {"Everyday scene", "Small movements", "Sequence"},
+}
+
+# The source 79 binds usage to a panel count and a frequency class: a reaction
+# is a 2/3/4-cut special, a reveal is a 1/2/3-cut key beat, a transition is a
+# 2/3/6/7-cut time passage, and a 5-cut straight is dialogue/tension. A page
+# whose page_type has no source layout at its cut count is the normal fallback
+# case, not a selection bug.
+PAGE_TYPE_PANELS: dict[str, set[int]] = {
+    "character_intro": {2, 5},
+    "dialogue": {4, 5},
+    "debate": {4, 5},
+    "reaction": {2, 3, 4},
+    "reveal": {1, 2, 3, 5},
+    "action": {3, 5},
+    "transition": {2, 3, 6, 7},
+    "montage": {6},
+    "process": {6},
+}
+
+
+def usage_score(row: dict, page_type: str | None) -> int:
+    """How many of the page type's usages this layout declares."""
+    wanted = PAGE_TYPE_USAGE.get(str(page_type or ""), set())
+    return len(wanted & set(row.get("usage") or []))
+
+
+def page_types_for(row: dict) -> list[str]:
+    """The page types a layout's source usage tags serve (inverse §6.3)."""
+    tags = set(row.get("usage") or [])
+    return sorted(pt for pt, usages in PAGE_TYPE_USAGE.items()
+                  if tags & usages)
+
+
 def normalize_gutters(panels: list[dict], width: int | None = None,
                       height: int | None = None,
                       policy: dict | None = None) -> list[dict]:
@@ -725,6 +874,8 @@ def normalize_gutters(panels: list[dict], width: int | None = None,
     if len(order) < 2:
         return panels
     boxes = [list(p["bbox"]) for p in order]
+    old_x0 = min(b[0] for b in boxes)
+    old_x1 = max(b[2] for b in boxes)
     if width and height:
         # the page margin is the project's, not the engine's
         mx, my = float(pol["margin_x"]), float(pol["margin_y"])
@@ -769,9 +920,16 @@ def normalize_gutters(panels: list[dict], width: int | None = None,
         ny0, ny1 = new_y[key]
         members = sorted(groups[key], key=lambda j: boxes[j][0])
         if len(members) == 1:
-            # a lone band keeps its side, but never crosses the shared margin
-            nx0 = max(x0, min(boxes[i][0], x1 - 1))
-            nx1 = min(x1, max(boxes[i][2], x0 + 1))
+            # A lone band that filled the layout's frame is a full-width band:
+            # re-margin it to the project's frame (every page shares one outer
+            # margin). A deliberately narrower band keeps its side and width,
+            # only clamped inside the project frame.
+            band_w = boxes[i][2] - boxes[i][0]
+            if band_w >= (old_x1 - old_x0) - 1:
+                nx0, nx1 = x0, x1
+            else:
+                nx0 = max(x0, min(boxes[i][0], x1 - 1))
+                nx1 = min(x1, max(boxes[i][2], x0 + 1))
         else:
             widths = [boxes[j][2] - boxes[j][0] for j in members]
             usable_w = W - gx * (len(members) - 1)
@@ -1008,38 +1166,39 @@ def _lang_word(lang: str | None) -> str:
     return (LANG_NAME.get(lang or "", "") + " ") if lang else ""
 
 
-def text_caption(kind: str, bubble: str, vertical: bool, tail: str | None,
+def text_caption(kind: str, bubble: str, vertical: bool,
                  lang: str | None = None) -> str:
     """The treatment, written as a caption the compiler and preview both read.
 
-    The shape follows the role (`comic-planning.md` §6.0): speech carries a tail to
-    the speaker's mouth, narration is a rectangle with no tail, SFX is lettering on
-    the art. `lang` names the lettering language so a recompile swaps it.
+    The shape follows the role (`comic-planning.md` §6.0). The balloon's tail is
+    not part of this caption: the balloon library (comicaljs) draws it from the
+    shape and the speaker's mouth, so there is nothing for the prompt to say and
+    no `tail` field anywhere. `lang` names the lettering language so a recompile
+    swaps it.
     """
     o = _orientation(vertical)
     w = _lang_word(lang)
-    tail_phrase = f", the tail pointing toward {tail}" if tail else ""
     if kind == "sfx":
         return (f"Bold {w}{o} comic sound effect lettering drawn on the art at the "
                 "source of the sound, with a white halo around the letters.")
     if kind == "narration":
         if bubble == "solid":
-            return f"Clean {w}{o} narration text in a solid black rectangular box with white lettering, no balloon tail."
-        return f"Clean {w}{o} narration text in an opaque white rectangular box with a thin black outline, no balloon tail."
+            return f"Clean {w}{o} narration text in a solid black rectangular box with white lettering."
+        return f"Clean {w}{o} narration text in an opaque white rectangular box with a thin black outline."
     if kind == "thought":
-        return f"Clean {w}{o} thought text in an opaque white cloud-shaped balloon with a dotted outline and no solid tail."
+        return f"Clean {w}{o} thought text in an opaque white cloud-shaped balloon with a dotted outline."
     if kind == "sign":
         return f"Clean {w}{o} signage text painted on the surface of the object."
     if kind == "title":
         return f"Clean {w}{o} title lettering set over the art."
     if bubble == "round":
-        return f"Clean {w}{o} dialogue text in a rounded, opaque white speech balloon with a thin black outline{tail_phrase}."
+        return f"Clean {w}{o} dialogue text in a rounded, opaque white speech balloon with a thin black outline."
     if bubble == "oval":
-        return f"Clean {w}{o} dialogue text in an oval, opaque white speech balloon with a thin black outline{tail_phrase}."
+        return f"Clean {w}{o} dialogue text in an oval, opaque white speech balloon with a thin black outline."
     if bubble == "jagged":
-        return f"Clean {w}{o} shouted dialogue text in a jagged, opaque white balloon with a thin black outline{tail_phrase}."
+        return f"Clean {w}{o} shouted dialogue text in a jagged, opaque white balloon with a thin black outline."
     if bubble == "rect":
-        return f"Clean {w}{o} dialogue text in a flat, opaque white rectangular balloon with a thin black outline{tail_phrase}."
+        return f"Clean {w}{o} dialogue text in a flat, opaque white rectangular balloon with a thin black outline."
     return f"Loose {w}{o} floating lettering on the art, no balloon outline."
 
 
@@ -1125,7 +1284,7 @@ def assign_panels(
     panels, kind = panel_boxes(
         template_id, tier, reading, layout.get("weights"),
         layout.get("focus_share"),
-        layout.get("focus_cut") or conti.get("focus_cut"),
+        focus_cuts_of(conti)[0] if len(focus_cuts_of(conti)) == 1 else None,
         layout_policy(project))
     width, height = tier_size(tier)
 
@@ -1345,7 +1504,6 @@ def build_page(
                 entry.get("kind", "dialogue"),
                 entry.get("bubble", "round"),
                 vertical,
-                entry.get("tail"),
             ),
             "text": wrapped_body(entry, lang, bbox, vertical, project, height),
             "bbox": bbox,
@@ -1462,22 +1620,38 @@ def author_missing_texts(conti: dict, project: dict) -> int:
     template_id = layout.get("template_id")
     if not template_id:
         return 0
+    # consecutive lines of one speaker in one cut are ONE utterance split at a
+    # sentence end: join them, so they do not read as two independent balloons
+    groups: dict[tuple, list[dict]] = {}
+    for t in conti.get("texts", []):
+        if str(t.get("kind") or "") not in ("dialogue", "thought", "shout"):
+            continue
+        key = (t.get("panel_ref"), str(t.get("speaker") or ""))
+        groups.setdefault(key, []).append(t)
+    for entries in groups.values():
+        for prev, cur in zip(entries, entries[1:]):
+            cur.setdefault("chain", str(prev.get("id")))
     tier = layout.get("size_tier") or project.get("canvas", {}).get("tier", "M")
     reading = layout.get("reading") or project.get("reading_direction", "rtl")
     width, height = tier_size(tier)
     panels, _ = panel_boxes(template_id, tier, reading,
                             layout.get("weights"), layout.get("focus_share"),
-                            conti.get("focus_cut"), layout_policy(project))
+                            focus_cuts_of(conti)[0]
+                            if len(focus_cuts_of(conti)) == 1 else None,
+                            layout_policy(project))
     assigned = {int(p["n"]): p for p in panels}
     cuts = {int(p.get("n", 0)): p for p in conti.get("panels", [])}
     lang = project.get("languages", {}).get("default", "ko")
-    taken: dict[int | None, list] = {}
-    # a declared box already occupies its cut: a new carrier must not sit on it
+    every: list[list] = []
+    stack: dict[int | None, list] = {}
+    # a declared box already occupies the page: a new carrier must not sit on it,
+    # in its own cut or in the neighbouring one (lettering never sits on
+    # lettering anywhere on the page).
     for t in conti.get("texts", []):
-        ref = t.get("panel_ref")
-        ref = int(ref) if isinstance(ref, int) else None
         if isinstance(t.get("bbox"), list) and len(t["bbox"]) == 4:
-            taken.setdefault(ref, []).append(t["bbox"])
+            every.append(t["bbox"])
+            ref = t.get("panel_ref")
+            stack.setdefault(int(ref) if isinstance(ref, int) else None, []).append(t["bbox"])
     written = 0
     for t in conti.get("texts", []):
         if isinstance(t.get("bbox"), list) and len(t["bbox"]) == 4:
@@ -1493,26 +1667,46 @@ def author_missing_texts(conti: dict, project: dict) -> int:
         vertical = bool(t.get("vertical"))
         font = max(18.0, height / 68.0)
         variants = [_fit_balloon(body, vertical, font)]
-        figures = compose.figure_slots(cuts.get(ref, {}),
-                                       base.get("content_bbox") or base["bbox"])
+        cut = cuts.get(ref, {})
+        figures = compose.figure_slots(cut,
+                                       base.get("content_bbox") or base["bbox"],
+                                       reading)
+        peers = [x for x in conti.get("texts", [])
+                 if x.get("panel_ref") == ref
+                 and str(x.get("kind")) in ("dialogue", "thought", "shout")]
+        object_cut = (cut.get("object_at") not in (None, "", "outside")
+                      or (str(cut.get("shot")) == "insert"
+                          and not cut.get("characters"))) \
+            and not cut.get("characters")
         _, box, _ = compose.author_box(
             base.get("content_bbox") or base["bbox"], figures, variants,
-            str(t.get("kind") or "dialogue"), reading, taken.setdefault(ref, []),
+            str(t.get("kind") or "dialogue"), reading, every,
             t.get("speaker") or None, font, floor=12.0,
+            page_box=[0.0, 0.0, float(width), float(height)],
+            stack=stack.get(ref, []),
+            first_text=not stack.get(ref),
+            multi_text=len(peers) >= 2 and str(t.get("kind")) in
+            ("dialogue", "thought", "shout"),
+            object_cut=object_cut,
         )
         if box is None:
             continue
-        if (box[0] < 0 or box[1] < 0 or box[2] > width or box[3] > height):
-            # a carrier outside the canvas is not a declaration worth keeping
-            continue
-        cut_box = base.get("content_bbox") or base["bbox"]
-        if (box[0] < cut_box[0] - 1 or box[1] < cut_box[1] - 1
-                or box[2] > cut_box[2] + 1 or box[3] > cut_box[3] + 1):
-            # a carrier that escapes its own cut is not a declaration either
-            continue
-        t["bbox"] = [round(v) for v in box]
+        # The authored box is the truth. Store it as a ratio of the page, which
+        # is resolution-independent: the pixel box is derived from the ratio at
+        # whatever tier the page is built at, never the other way around. A box
+        # outside its cut (or outside the page) is still drawn where it was put;
+        # this pass neither clamps nor moves it.
+        rounded = [round(v) for v in box]
+        t["bbox"] = rounded
+        t["bbox_ratio"] = [
+            round(rounded[0] / max(1, width), 6),
+            round(rounded[1] / max(1, height), 6),
+            round(rounded[2] / max(1, width), 6),
+            round(rounded[3] / max(1, height), 6),
+        ]
         t["box_source"] = "auto"
-        taken[ref].append([round(v) for v in box])
+        every.append(rounded)
+        stack.setdefault(ref, []).append(rounded)
         written += 1
     return written
 
@@ -1743,12 +1937,8 @@ def compile_single_frame(
             # The renderer never invents or re-fits a carrier.
             continue
         bbox = _box(bbox)
-        # R-C: a tail points at the character's identifier label, never the raw
-        # card id — a slug is not a description.
-        tail_id = t.get("tail")
-        tail_label = (characters.get(tail_id) or {}).get("identifier_label") or tail_id
         caption = text_caption(
-            t.get("kind", "dialogue"), t.get("bubble", "round"), vertical, tail_label, lang,
+            t.get("kind", "dialogue"), t.get("bubble", "round"), vertical, lang,
         )
         if t.get("chain"):
             caption = caption.rstrip(".") + ", joined to the previous balloon of the same speaker."

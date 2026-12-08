@@ -26,8 +26,8 @@ story comes from.
    - Plain prose only: no title line, no JSON, no commentary.
    - Keep it to the moments that happen **in one place**: who is there, what each
      wants, what the small shift is (the beat that turns the exchange).
-   - It is a storyboard seed, not a short story: a handful of sentences a
-     storyboarder can cut into four still frames.
+   - It is a storyboard seed, not a short story: a handful of sentences that can
+     be cut into four still moments.
    - Write enough to number the frames, but do not spend a scene.
 
 4. Save `source/brief.md` and stamp `source/APPROVED`.
@@ -36,7 +36,3 @@ story comes from.
 
 - `source/brief.md` exists and reads as a short moment-sequence in one place.
 - `source/APPROVED` is stamped.
-
-## Hand over
-
-Say the brief is locked.

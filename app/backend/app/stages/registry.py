@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[4]
 @dataclass(frozen=True)
 class Stage:
     id: str                    # the skill name, e.g. "manga-3-bible"
-    n: int                     # pipeline number, 1..9
+    n: int                     # the number shown to the user in the stage table
     scope: str                 # project | episode
     mode: str                  # model | deterministic | present
     produces: tuple[str, ...]  # glob patterns, relative to the project root
@@ -29,8 +29,8 @@ class Stage:
 
 
 # ------------------------------------------------------- shared (manga + comic)
-# A project setting, a cast pool and a reference sheet are mode-independent, so
-# these three stages are literally the same skill and artifact in both modes.
+# A project setting and a cast pool are mode-independent, so these two stages
+# are literally the same skill and artifact in both modes.
 _STAGE_PROJECT = Stage(
     id="manga-2-project", n=2, scope="project", mode="present",
     produces=("project.json",), gate=None, modes=("manga", "comic"),
@@ -41,15 +41,17 @@ _STAGE_BIBLE = Stage(
     requires=("episodes/{ep}/source/APPROVED",),
     craft=("character-consistency.md",), modes=("manga", "comic"),
 )
-_STAGE_SHEETS = Stage(
-    id="manga-4-refsheets", n=4, scope="project", mode="deterministic",
-    produces=("bible/characters/*/sheet.prompt.txt",), gate="bible/SHEETS_APPROVED",
-    requires=("bible/APPROVED",), modes=("manga", "comic"),
-)
-
 # --------------------------------------------------------------- manga (Type A)
 # Multi-panel manuscript pages. Conti-first: the conti authors the cuts and the
-# story; the page plan is derived from it, and the layout fits its shape.
+# story; the page plan is derived from it (it is not a numbered step), and the
+# layout fits its shape.
+_STAGE_PLAN = Stage(
+    id="manga-6-page-plan", n=6, scope="episode", mode="deterministic",
+    produces=("episodes/{ep}/plan/page-story-plan.json",),
+    gate="episodes/{ep}/plan/APPROVED",
+    requires=("episodes/{ep}/source/APPROVED", "bible/APPROVED"),
+)
+
 MANGA_STAGES: tuple[Stage, ...] = (
     Stage(
         id="manga-1-source", n=1, scope="episode", mode="model",
@@ -58,44 +60,18 @@ MANGA_STAGES: tuple[Stage, ...] = (
     ),
     _STAGE_PROJECT,
     _STAGE_BIBLE,
-    _STAGE_SHEETS,
     Stage(
-        id="manga-5-conti", n=5, scope="episode", mode="model", per_block=True,
+        id="manga-4-conti", n=4, scope="episode", mode="model", per_block=True,
         produces=("episodes/{ep}/pages/page-{block}*.conti.json",),
         gate="episodes/{ep}/pages/CONTI_APPROVED",
         requires=("episodes/{ep}/source/APPROVED", "bible/APPROVED"),
         craft=("comic-planning.md", "character-consistency.md"),
     ),
     Stage(
-        id="manga-6-page-plan", n=6, scope="episode", mode="deterministic",
-        produces=("episodes/{ep}/plan/page-story-plan.json",),
-        gate="episodes/{ep}/plan/APPROVED",
-        requires=("episodes/{ep}/source/APPROVED", "bible/APPROVED"),
-    ),
-    Stage(
-        id="manga-7-layout", n=7, scope="episode", mode="deterministic", per_block=True,
+        id="manga-5-layout", n=5, scope="episode", mode="deterministic", per_block=True,
         produces=("episodes/{ep}/pages/page-{block}*.sheet.json",),
         gate="episodes/{ep}/layout/APPROVED",
         requires=("episodes/{ep}/plan/APPROVED", "bible/APPROVED"),
-    ),
-    Stage(
-        id="manga-8-artwork", n=8, scope="episode", mode="model", per_block=True,
-        produces=("episodes/{ep}/pages/page-{block}*.art.json",),
-        gate=None,
-        # the sheet is checked at run time (it is per page, not a gate file)
-        requires=("episodes/{ep}/plan/APPROVED", "bible/APPROVED"),
-        craft=(
-            "comic-planning.md",
-            "character-consistency.md",
-            "authoring-spec.md",
-            "verified-examples.md",
-        ),
-    ),
-    Stage(
-        id="manga-9-prompts", n=9, scope="episode", mode="deterministic", per_block=True,
-        produces=("episodes/{ep}/prompts/page-{block}*.prompt.txt",),
-        gate=None,
-        requires=("episodes/{ep}/plan/APPROVED",),
     ),
 )
 
@@ -103,14 +79,17 @@ MANGA_STAGES: tuple[Stage, ...] = (
 # lands on the stage that now owns the work. They are aliases, never listed.
 STAGE_ALIASES: dict[str, str] = {
     "manga-5-plan": "manga-6-page-plan",
-    "manga-6-conti": "manga-5-conti",
-    "manga-7-sheets": "manga-7-layout",
+    "manga-6-conti": "manga-4-conti",
+    "manga-7-sheets": "manga-5-layout",
+    # the old numbered ids stay addressable, but the stage table shows 4 and 5
+    "manga-5-conti": "manga-4-conti",
+    "manga-7-layout": "manga-5-layout",
 }
 
 # --------------------------------------------------------------- comic (Type C)
 # A sequence of pages, each a single still frame with dialogue. There is no cut
 # splitting: no plan-layout, no cut sheet, no panel artwork, no multi-panel
-# compile. So comic shares only the project/cast/sheets steps with manga.
+# compile. So comic shares only the project and cast steps with manga.
 _COMIC_BRIEF = Stage(
     id="comic-1-brief", n=1, scope="episode", mode="model",
     produces=("episodes/{ep}/episode.json", "episodes/{ep}/source/brief.md"),
@@ -142,7 +121,6 @@ COMIC_STAGES: tuple[Stage, ...] = (
     _COMIC_BRIEF,
     _STAGE_PROJECT,
     _STAGE_BIBLE,
-    _STAGE_SHEETS,
     _COMIC_PLAN,
     _COMIC_SCENE,
     _COMIC_PROMPTS,
@@ -154,7 +132,10 @@ STAGES_BY_MODE: dict[str, tuple[Stage, ...]] = {
 }
 
 # Every stage, for id lookup (STAGES_BY_MODE is what a mode actually runs).
-STAGES: tuple[Stage, ...] = MANGA_STAGES + (_COMIC_BRIEF, _COMIC_PLAN, _COMIC_SCENE, _COMIC_PROMPTS)
+# The page plan is a derived helper: addressable by id, never a numbered step.
+STAGES: tuple[Stage, ...] = MANGA_STAGES + (
+    _STAGE_PLAN,
+    _COMIC_BRIEF, _COMIC_PLAN, _COMIC_SCENE, _COMIC_PROMPTS)
 BY_ID = {s.id: s for s in STAGES}
 BY_ID.update({alias: BY_ID[target] for alias, target in STAGE_ALIASES.items()})
 BY_N = {s.n: s for s in MANGA_STAGES}
@@ -239,10 +220,8 @@ def stale_pages(root: Path, ep: str, stage_id: str, block: int | None = None) ->
     """Pages whose output is older than an upstream artifact.
 
     Chains (conservative — any upstream newer marks the page stale):
-      manga-6-conti    : plan        > conti
-      manga-7-sheets   : plan|conti  > sheet
-      manga-8-artwork  : plan|conti|sheet > art
-      manga-9-prompts  : plan|conti|sheet|art > prompt
+      manga-4-conti    : source|cast > conti
+      manga-5-layout   : plan|conti  > sheet
     Empty when the stage has no such dependency or the page has no output yet.
     """
     if stage_id in ("comic-6-scene", "comic-7-prompts"):
@@ -273,15 +252,13 @@ def stale_pages(root: Path, ep: str, stage_id: str, block: int | None = None) ->
                     out.append(n)
         return out
 
-    if stage_id not in ("manga-5-conti", "manga-6-page-plan", "manga-7-layout",
-                        "manga-8-artwork", "manga-9-prompts"):
+    if stage_id not in ("manga-4-conti", "manga-6-page-plan", "manga-5-layout"):
         return []
     source_m = _mtime(root / "episodes" / ep / "source" / "novel.txt")
     bible_m = _mtime(root / "bible" / "characters.json")
     plan_m = _mtime(root / "episodes" / ep / "plan" / "page-story-plan.json")
     contis = _episode_page_files(root, ep, "conti")
     sheets = _episode_page_files(root, ep, "sheet")
-    arts = _episode_page_files(root, ep, "art")
     prompts = _episode_page_files(root, ep, "prompt")
 
     def in_block(n: int) -> bool:
@@ -304,14 +281,8 @@ def stale_pages(root: Path, ep: str, stage_id: str, block: int | None = None) ->
             return False
         return older(_mtime(p), [plan_m]) or conti_stale_for(n)
 
-    def art_stale_for(n: int) -> bool:
-        p = arts.get(n)
-        if p is None:
-            return False
-        return older(_mtime(p), [plan_m]) or conti_stale_for(n) or sheet_stale_for(n)
-
     out: list[int] = []
-    if stage_id == "manga-5-conti":
+    if stage_id == "manga-4-conti":
         for n, p in sorted(contis.items()):
             if in_block(n) and older(_mtime(p), [source_m, bible_m]):
                 out.append(n)
@@ -320,24 +291,9 @@ def stale_pages(root: Path, ep: str, stage_id: str, block: int | None = None) ->
         newest = max((_mtime(p) or 0.0 for p in contis.values()), default=0.0)
         if plan_m is not None and newest > plan_m:
             out = sorted(contis)
-    elif stage_id == "manga-7-layout":
+    elif stage_id == "manga-5-layout":
         for n in sorted(sheets):
             if in_block(n) and sheet_stale_for(n):
-                out.append(n)
-    elif stage_id == "manga-8-artwork":
-        for n in sorted(arts):
-            if in_block(n) and art_stale_for(n):
-                out.append(n)
-    else:  # manga-9-prompts
-        for n, p in sorted(prompts.items()):
-            if not in_block(n):
-                continue
-            up = [plan_m,
-                  _mtime(contis[n]) if n in contis else None,
-                  _mtime(sheets[n]) if n in sheets else None,
-                  _mtime(arts[n]) if n in arts else None]
-            if (older(_mtime(p), up) or conti_stale_for(n) or sheet_stale_for(n)
-                    or art_stale_for(n)):
                 out.append(n)
     return out
 
@@ -398,6 +354,9 @@ def _skill_for_path(path: str) -> str:
     """Name the stage that owns a gate path, for a readable 'run this first'."""
     for stage in STAGES:
         if stage.gate and _same_gate(stage.gate, path):
+            if stage.id == "manga-6-page-plan":
+                # the plan is derived from the contis, never a visible stage
+                return "page plan (derived from the conti)"
             return f"{stage.id} ({stage.n}단계)"
     return path
 

@@ -1,16 +1,15 @@
 # Pipeline — the stage router
 
-A story becomes prompts through nine stages: 1 source · 2 project · 3 bible ·
-4 ref sheets · **5 conti** (AI: splits the source into pages, and authors the cuts,
-shapes, focus, dialogue, narration and SFX in KO/EN/JA) → **6 page plan** (derived
-from the contis: the summary and its checks) → **7 layout** (deterministic: fits
-panels to the conti's focus and shapes) → 8 artwork (AI: the artist draws each
-page in words — captions, background budget, placement, light) → 9 prompts
-(deterministic: join captions to boxes and compile).
+A story becomes an image through five stages: 1 source · 2 project · 3 cast ·
+**4 conti** (AI: splits the source into pages, and authors the cuts, shapes,
+focus, dialogue, narration and SFX in KO/EN/JA; the page plan is derived from
+the contis) → **5 layout** (deterministic: fits panels to the conti's focus and
+shapes). The prompt is then compiled from the conti + sheet and the image is
+generated; neither is a numbered stage.
 **One invocation runs one stage.**
-The **conti is the author**: it decides the cuts and the story. The page plan is
-never authored — it reads the contis back. The layout is a consequence of the
-conti's shapes, never a shape chosen before the content.
+The **conti is the author**: it decides the cuts, the panel content and the
+story. The page plan is never authored — it reads the contis back. The layout is
+a consequence of the conti's shapes, never a shape chosen before the content.
 Each stage reads the artifacts the stage before it left, writes its own, and
 stamps a gate. Following the order is what produces a good prompt set; nothing
 outside a stage's own artifact is that stage's business.
@@ -32,22 +31,19 @@ plan, its pages.
 projects/<slug>/                     PROJECT scope
   project.json                       settings
   wizard.json                        the wizard's memory
-  bible/characters.json              the cast pool, shared by every episode
-  bible/characters/<name-slug>/      one reference sheet per character, shared
+  bible/characters.json              the cast pool (appearance is final here)
   episodes/<ep>/                     EPISODE scope
     episode.json                     title, cast subset, page budget
     source/novel.txt
-    plan/page-story-plan.json
+    plan/page-story-plan.json      derived from the contis
     pages/page-NNN.conti.json      the plan
     pages/page-NNN.sheet.json      the panel boxes
-    pages/page-NNN.art.json        the artist's page (captions)
-    prompts/page-NNN.prompt.txt    the drawable prompt
 ```
 
 The cast pool is the reason episodes exist separately. A character is authored
 **once**, drawn **once**, and reused by every episode they appear in:
 
-| episode | appears | sheets |
+| episode | appears | cast cards |
 | --- | --- | --- |
 | ep01 | lead + A + B | lead, A, B |
 | ep02 | lead + C + D | lead reused; **C, D new** |
@@ -64,20 +60,18 @@ file.
 | 1 | `manga-1-source` | episode | `wizard.json` | `episodes/<ep>/episode.json`, `episodes/<ep>/source/novel.txt` | `episodes/<ep>/source/APPROVED` |
 | 2 | `manga-2-project` | project | `wizard.json` | `project.json` | — |
 | 3 | `manga-3-bible` | project | source, `project.json` | `bible/characters.json` | `bible/APPROVED` |
-| 4 | `manga-4-refsheets` | project | `bible/APPROVED`, episode cast | `bible/characters/<name-slug>/` | `bible/SHEETS_APPROVED` |
-| 5 | `manga-5-conti` | episode | source, cast, `project.json` | `episodes/<ep>/pages/page-NNN.conti.json` | `episodes/<ep>/pages/CONTI_APPROVED` |
-| 6 | — (derived, no skill) | episode | contis | `episodes/<ep>/plan/page-story-plan.json` | `episodes/<ep>/plan/APPROVED` |
-| 7 | `manga-7-layout` | episode | contis, plan, `project.json` | `episodes/<ep>/pages/page-NNN.sheet.json` | `episodes/<ep>/layout/APPROVED` |
-| 8 | `manga-8-artwork` | episode | conti, sheet, cast, `project.json` | `episodes/<ep>/pages/page-NNN.art.json` | — |
-| 9 | `manga-9-prompts` | episode | art, sheet, `project.json` | `episodes/<ep>/prompts/` | — |
+| 4 | `manga-4-conti` | episode | source, cast, `project.json` | `episodes/<ep>/pages/page-NNN.conti.json` | `episodes/<ep>/pages/CONTI_APPROVED` |
+| 5 | `manga-5-layout` | episode | contis, plan, `project.json` | `episodes/<ep>/pages/page-NNN.sheet.json` | `episodes/<ep>/layout/APPROVED` |
 
-Stages 2, 3 and 4 run **once per project**. Stage 3 extends the pool for each new
-episode; stage 4 draws only the characters that have no sheet yet. Stages 1, 5–9
-run **once per episode** (5, 7, 8, 9 per 4-page block, in order conti → layout →
-artwork → prompts; the page plan at 6 is derived inside each conti run).
+The page plan (`episodes/<ep>/plan/page-story-plan.json`, gate
+`episodes/<ep>/plan/APPROVED`) is **derived, not a numbered stage**: every conti
+write re-derives it. The cast card is the final appearance record (no reference
+sheet stage). After layout, the prompt is compiled from the conti + sheet and
+the image is generated — neither is a numbered stage. Stages 2 and 3 run once
+per project; stages 1, 4 and 5 run once per episode (4 and 5 per 4-page block).
 
-Stages 4 and 5 are `manga`-only. `illustration` ends after stage 4; `comic` after
-stage 5 with a single frame.
+Casting is shared with `comic`; the conti and layout are `manga`-only. `comic`
+ends with one still frame per page after its own scene step.
 
 ## 2. The stage contract
 
@@ -108,15 +102,12 @@ stage works in:
 | Stage | Retake scope |
 | --- | --- |
 | 1 source | the episode |
-| 3 bible · 4 sheets | the selected characters (the pool's other cards stay) |
-| 5 plan | the selected pages (the page count stays) |
-| 6 conti | the selected pages, or a single cut (the other panels stay) |
-| 7 sheets | the selected pages, or a single cut (rebuild and re-validate) |
-| 8 artwork | the selected pages, or a single panel (redraw that panel) |
-| 9 prompts | the selected pages, or a single cut (recompile and re-validate) |
+| 3 cast | the selected characters (the pool's other cards stay) |
+| 4 conti | the selected pages, or a single cut (the other panels stay) |
+| 5 layout | the selected pages, or a single cut (rebuild and re-validate) |
 
 A retake carries the user's note into the same prompt, changes only the selected
-part, and re-runs the checks. Geometry is never the model's to place: stage 7
+part, and re-runs the checks. Geometry is never the model's to place: the layout
 takes the boxes from `instantiate_layout.py`, so a panel cannot overlap by
 construction, and the validator is what proves it.
 
@@ -161,14 +152,11 @@ then split.
 
 Stages 5, 7, 8 and 9 split by **block of 4 pages**. The conti (5) splits the
 story into `episode_pages` pages and writes one block at a time; the layout (7),
-artwork (8) and prompts (9) follow the same block. One worker per block, reading
-`project.json`, `bible/characters.json`, its slice of the contis, and the
-matching source span. A block worker writes only its own pages. The page plan (6)
-is one derived file over every conti, so it runs once.
-
-Stage 8 is the artist and works **one page at a time** — one page is one finished
-drawing, and an artist does not draw four pages in one breath. Stage 9 is code and
-takes the whole block at once.
+layout (5) follows the same block. One worker per block, reading `project.json`,
+`bible/characters.json`, its slice of the contis, and the matching source span.
+A block worker writes only its own pages. The page plan is one derived file over
+every conti, so it runs once. After layout, the prompt is compiled from the
+conti + sheet and the image is generated; neither is a numbered stage.
 
 Stages 1 to 5 run once each, in order, by one worker, so the plan stays coherent.
 
@@ -181,15 +169,14 @@ before doing anything:
 talk-show — manga
   wizard    phase 7
   project   set
-  bible     approved (5 characters)      sheets approved (5 sheet prompts)
+  bible     approved (5 cast cards)
   ep01      12 pages — plan approved, pages 1-12 built
   ep02      16 pages — plan approved, pages 1-4 built
-Next: stages 6-9 for ep02 pages 5-8.
+Next: layout (5) for ep02 pages 5-8, then compile the prompt and generate the image.
 ```
 
 ## 7. Invariants across stages
 
-- `page_total` is a multiple of 4, measured in spreads of two pages.
 - One page is one image and one compiled prompt.
 - Character distribution follows R-A~R-E (`character-consistency.md`).
 - Panels come from `instantiate_layout.py` and follow grammar R1-R21
@@ -201,23 +188,20 @@ Next: stages 6-9 for ep02 pages 5-8.
   name itself is drawn — a name tag, a sign, a title — and then as `name[lang]`.
 - **A prompt contains only what should be drawn.** An id is a wiring key: it
   lives in `ref_id` and in the conti, and is dropped at compile time.
-- **A character sheet prompt is appearance only.** Style is a project setting
-  applied at render.
+- **The cast card is appearance only.** Style is a project setting applied at
+  render.
 - Every text item takes a treatment from `comic-planning.md` §6.0.
-- **The conti is a plan; the prompt is a page.** Stage 8 rewrites the page as a
-  drawing — it does not copy the conti's beats. The captions carry framing,
-  placement inside the panel, the background (or its deliberate absence), light
-  and figure; the boxes carry the geometry.
-- **The background is the artist's decision per panel** (R19): only the panels
-  that establish the place describe it.
-- The build step re-runs to identical output from the artwork, the sheet and the
-  template library, and fails on a grammar warning.
+- **The conti is the page.** Panel content, framing, placement, background,
+  light and figures are authored there; the layout only adds the boxes. The
+  prompt compiler joins the conti and the sheet.
+- The prompt compile re-runs to identical output from the conti, the sheet and
+  the template library, and fails on a grammar warning.
 
 ## 8. What lives where
 
 | File | Contents |
 | --- | --- |
-| stage skills | `manga-1-source` … `manga-9-prompts`. |
+| stage skills | `manga-1-source`, `manga-2-project`, `manga-3-bible`, `manga-4-conti`, `manga-5-layout`. |
 | `authoring-spec.md` | The behavior spec for writing a prompt. |
 | `comic-planning.md` | Panel grammar R1-R21, page geometry, box sizing, text treatments. |
 | `character-consistency.md` | R-A~R-E and reference-image wiring. |

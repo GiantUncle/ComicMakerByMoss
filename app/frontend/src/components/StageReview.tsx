@@ -22,9 +22,16 @@ import { EmptyState, IssueList, KV, Note } from "./ui";
  * the page tail.
  */
 
-const SPLIT_LABEL: Record<string, string> = {
-  even: "순서 · 절차",
-  single: "한 주제",
+const PAGE_TYPE_LABEL: Record<string, string> = {
+  character_intro: "인물 소개",
+  dialogue: "대화",
+  debate: "설전",
+  montage: "몽타주",
+  process: "과정",
+  reaction: "반응",
+  reveal: "반전",
+  action: "액션",
+  transition: "전환",
 };
 
 interface PageRow {
@@ -34,12 +41,11 @@ interface PageRow {
   page_type?: string;
   cut_count?: number;
   cut_shapes?: string[];
-  focus_cut?: number | null;
+  focus_cuts?: number[];
   rhythm?: string;
   source_span?: number[];
   panel_target?: number;
   template_suggestion?: string;
-  split?: string;
   focus?: string;
   panels?: number;
   texts?: number;
@@ -82,14 +88,14 @@ export default function StageReview({
   block: number;
   refreshToken?: number;
   onRan?: () => void;
-  /** Step 8: jump to the manuscript preview with this page open. */
+  /** Jump to the layout page with this page open. */
   onPickCut?: (page: number) => void;
   selectedPages?: number[];
   onTogglePage?: (page: number) => void;
 }) {
   const [review, setReview] = useState<StageReview | null>(null);
   const [sheetsReview, setSheetsReview] = useState<StageReview | null>(null);
-  const [artReview, setArtReview] = useState<StageReview | null>(null);
+
   const [pool, setPool] = useState<BiblePool | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,9 +116,8 @@ export default function StageReview({
     }
     // conti and sheets are one artifact pair now — sheets are built from the
     // same conti, so the conti view shows both, per page.
-    if (stage === "manga-5-conti") {
-      api.stageReview(slug, "manga-7-layout", ep, block).then(setSheetsReview).catch(() => setSheetsReview(null));
-      api.stageReview(slug, "manga-8-artwork", ep, block).then(setArtReview).catch(() => setArtReview(null));
+    if (stage === "manga-4-conti") {
+      api.stageReview(slug, "manga-5-layout", ep, block).then(setSheetsReview).catch(() => setSheetsReview(null));
     }
   };
 
@@ -134,13 +139,10 @@ export default function StageReview({
         .then((b) => alive && setPool(b.pool))
         .catch(() => alive && setPool(null));
     }
-    if (stage === "manga-5-conti") {
-      api.stageReview(slug, "manga-7-layout", ep, block)
+    if (stage === "manga-4-conti") {
+      api.stageReview(slug, "manga-5-layout", ep, block)
         .then((r) => alive && setSheetsReview(r))
         .catch(() => alive && setSheetsReview(null));
-      api.stageReview(slug, "manga-8-artwork", ep, block)
-        .then((r) => alive && setArtReview(r))
-        .catch(() => alive && setArtReview(null));
     }
     return () => {
       alive = false;
@@ -182,7 +184,7 @@ export default function StageReview({
 
   async function retakeCard(cid: string, fb: string) {
     if (!ep) {
-      setError("리테이크하려면 에피소드가 필요합니다. 2단계에서 만드세요.");
+      setError("리테이크하려면 에피소드가 필요합니다. 1단계에서 만드세요.");
       return;
     }
     setBusy(true);
@@ -213,16 +215,12 @@ export default function StageReview({
     ? (review.summary.pages as PageRow[])
     : [];
   const sheetRows: PageRow[] =
-    stage === "manga-5-conti" && Array.isArray(sheetsReview?.summary?.pages)
+    stage === "manga-4-conti" && Array.isArray(sheetsReview?.summary?.pages)
       ? ((sheetsReview.summary.pages as PageRow[]))
       : [];
   const sheetByPage = new Map(sheetRows.map((r) => [r.page, r]));
   const sheetIssues = sheetsReview?.issues ?? [];
-  const artRows: PageRow[] =
-    stage === "manga-5-conti" && Array.isArray(artReview?.summary?.pages)
-      ? ((artReview.summary.pages as PageRow[]))
-      : [];
-  const artByPage = new Map(artRows.map((r) => [r.page, r]));
+  const artByPage = new Map<number, PageRow>();
   const castRows: CastRow[] = Array.isArray(review.summary.cast)
     ? (review.summary.cast as CastRow[])
     : [];
@@ -267,8 +265,6 @@ export default function StageReview({
               onDelete={deleteCard}
               onRetake={retakeCard}
             />
-          ) : stage === "manga-4-refsheets" ? (
-            <SheetsMade cast={castRows} />
           ) : stage === "manga-6-page-plan" ? (
             <PlanMade
               rows={rows}
@@ -282,14 +278,10 @@ export default function StageReview({
                 onRan?.();
               }}
             />
-          ) : stage === "manga-5-conti" ? (
+          ) : stage === "manga-4-conti" ? (
             <ContiBlockView rows={rows} block={block} selectedPages={selectedPages} onTogglePage={onTogglePage} sheetByPage={sheetByPage} sheetIssues={sheetIssues} sheetsErrorCount={sheetsReview?.error_count ?? 0} artByPage={artByPage} />
-          ) : stage === "manga-7-layout" ? (
-            <BlockMade rows={rows} label="컷 시트" block={block} selectedPages={selectedPages} onTogglePage={onTogglePage} />
-          ) : stage === "manga-8-artwork" ? (
-            <ArtworkMade rows={rows} block={block} selectedPages={selectedPages} onTogglePage={onTogglePage} />
-          ) : stage === "manga-9-prompts" ? (
-            <BlockMade rows={rows} label="프롬프트" block={block} selectedPages={selectedPages} onTogglePage={onTogglePage} />
+          ) : stage === "manga-5-layout" ? (
+            <BlockMade rows={rows} label="레이아웃" block={block} selectedPages={selectedPages} onTogglePage={onTogglePage} />
           ) : stage === "comic-1-brief" ? (
             <SourceMade review={review} />
           ) : stage === "comic-5-plan" ? (
@@ -394,62 +386,6 @@ function CastMade({
   );
 }
 
-function SheetsMade({ cast }: { cast: CastRow[] }) {
-  if (cast.length === 0) {
-    return <EmptyState title="시트를 만들 인물이 없습니다." hint="4단계 캐스트를 먼저 만드세요." />;
-  }
-  return (
-    <div className="stack" style={{ gap: "var(--s-3)" }}>
-      <p className="muted" style={{ margin: 0, fontSize: "var(--text-sm)" }}>
-        캐스트 카드에서 <strong>외형만</strong> 뽑아 만든 레퍼런스 시트입니다. 이미지 모델에 넣는 기준 문장이며,
-        카드의 서명·앵커가 그대로 들어갑니다.
-      </p>
-      {cast.map((c) => (
-        <div key={c.id} className="card stack-tight" style={{ borderLeft: "3px solid var(--primary)" }}>
-          <div className="between" style={{ alignItems: "center", gap: "var(--s-2)", flexWrap: "wrap" }}>
-            <strong style={{ fontSize: "var(--text-lg)" }}>
-              {c.name?.ko || c.name?.en || c.id}
-            </strong>
-            <span className="row" style={{ gap: "var(--s-1)", flexWrap: "wrap" }}>
-              <span className="mono muted" style={{ fontSize: "var(--text-sm)" }}>{c.id}</span>
-              {c.bucket === "objects" ? (
-                <span className="chip">오브젝트</span>
-              ) : (
-                <span className="chip">인물</span>
-              )}
-              {c.sheet ? (
-                <span className="chip chip--ok">시트 있음</span>
-              ) : (
-                <span className="chip chip--warn">시트 없음</span>
-              )}
-            </span>
-          </div>
-          {c.identifier_label && (
-            <span className="muted" style={{ fontSize: "var(--text-sm)" }}>{c.identifier_label}</span>
-          )}
-          <div>
-            <div className="muted" style={{ fontSize: "var(--text-sm)", fontWeight: 600, marginBottom: 4 }}>
-              레퍼런스 시트 프롬프트
-            </div>
-            {c.sheet_text ? (
-              <pre
-                className="rules-pre"
-                style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "var(--text-sm)" }}
-              >
-                {c.sheet_text}
-              </pre>
-            ) : (
-              <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-                아직 시트 프롬프트가 없습니다 — 이 단계를 실행하세요.
-              </span>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function PlanMade({
   rows,
   pageTotal,
@@ -465,13 +401,13 @@ function PlanMade({
   onChanged?: () => void;
 }) {
   if (rows.length === 0) {
-    return <EmptyState title="계획이 비어 있습니다." hint="5단계 콘티를 먼저 작성하면 이 요약이 자동으로 파생됩니다." />;
+    return <EmptyState title="계획이 비어 있습니다." hint="4단계 콘티를 먼저 작성하면 이 요약이 자동으로 파생됩니다." />;
   }
   return (
     <div className="stack-tight">
       {pageTotal != null && (
         <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-          전체 {pageTotal}페이지 · 콘티에서 파생된 요약입니다. 컷 분할과 모양은 5단계 콘티가 정하고, 실제 칸막이는 7단계 레이아웃이 맞춥니다.
+          전체 {pageTotal}페이지 · 콘티에서 파생된 요약입니다. 컷 분할과 모양은 4단계 콘티가 정하고, 실제 칸막이는 5단계 레이아웃이 맞춥니다.
         </span>
       )}
       <div className="plan-grid">
@@ -487,15 +423,18 @@ function PlanMade({
               <span className="plan-card-page mono">{r.page}p</span>
               <span className="row" style={{ gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {r.cut_count != null && <span className="chip">컷 {r.cut_count}</span>}
-                {r.focus_cut != null && <span className="chip">포커스 {r.focus_cut}</span>}
+                {r.focus_cuts && (
+                  <span className="chip">
+                    포커스 {r.focus_cuts.length}{r.focus_cuts.length ? ` · ${r.focus_cuts.join(", ")}` : " 없음"}
+                  </span>
+                )}
               </span>
             </div>
             <div className="plan-card-body">
               <div className="plan-card-info">
                 <p className="plan-card-job">{r.story_job ?? r.page_function ?? "—"}</p>
                 <div className="row" style={{ gap: "var(--s-1)", flexWrap: "wrap", marginTop: "auto" }}>
-                  {r.page_type && <span className="chip">{r.page_type}</span>}
-                  {r.split && <span className="chip">{SPLIT_LABEL[r.split] ?? r.split}</span>}
+                  {r.page_type && <span className="chip">{PAGE_TYPE_LABEL[r.page_type] ?? r.page_type}</span>}
                   {r.rhythm && <span className="chip">{r.rhythm}</span>}
                   {(r.cut_shapes || []).map((s, i) => (
                     <span key={i} className="chip mono">{s}</span>
@@ -542,7 +481,7 @@ function ContiBlockView({
     return (
       <EmptyState
         title="아직 콘티가 없습니다."
-        hint="위의 실행 버튼을 누르면 전체 페이지의 콘티와 컷 시트가 만들어집니다."
+        hint="위의 실행 버튼을 누르면 전체 페이지의 콘티와 레이아웃가 만들어집니다."
       />
     );
   }
@@ -550,19 +489,18 @@ function ContiBlockView({
     <div className="stack" style={{ gap: "var(--s-3)" }}>
       <div className="row" style={{ flexWrap: "wrap", alignItems: "center", gap: "var(--s-2)" }}>
         <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-          콘티 · 컷 시트 — 전체 {rows.length}페이지. 카드를 눌러 선택, 펼쳐서 실제 콘티 내용을 확인하세요.
+          콘티 · 레이아웃 — 전체 {rows.length}페이지. 카드를 눌러 선택, 펼쳐서 실제 콘티 내용을 확인하세요.
         </span>
         {sheetByPage && sheetByPage.size > 0 ? (
           <span className={"chip " + ((sheetsErrorCount ?? 0) > 0 ? "chip--bad" : "chip--ok")}>
-            {((sheetsErrorCount ?? 0) > 0) ? `컷 시트 검증 실패 · 오류 ${sheetsErrorCount}` : "컷 시트 검증 통과"}
+            {((sheetsErrorCount ?? 0) > 0) ? `레이아웃 검증 실패 · 오류 ${sheetsErrorCount}` : "레이아웃 검증 통과"}
           </span>
         ) : (
-          <span className="chip chip--warn">컷 시트 없음 — 콘티 실행 시 자동 생성</span>
+          <span className="chip chip--warn">레이아웃 없음 — 콘티 실행 시 자동 생성</span>
         )}
       </div>
       {sheetIssues && sheetIssues.length > 0 && <IssueList issues={sheetIssues} />}
       {rows.map((r) => {
-        const split = r.split;
         const boxes = r.template_suggestion ? layouts.get(r.template_suggestion) : undefined;
         const conti = r.conti;
         const panels: any[] = Array.isArray(conti?.panels) ? conti.panels : [];
@@ -583,17 +521,22 @@ function ContiBlockView({
                 <span className="plan-card-page mono">{r.page}p</span>
                 <span className="chip">컷 {r.panels ?? panels.length}</span>
                 <span className="chip">텍스트 {r.texts ?? texts.length}</span>
-                {split && <span className="chip">{SPLIT_LABEL[split] ?? split}</span>}
+                {r.page_type && <span className="chip">{PAGE_TYPE_LABEL[r.page_type] ?? r.page_type}</span>}
+                {r.focus_cuts && (
+                  <span className="chip">
+                    포커스 {r.focus_cuts.length}{r.focus_cuts.length ? ` · ${r.focus_cuts.join(", ")}` : " 없음"}
+                  </span>
+                )}
                 {r.template_suggestion && <span className="chip mono">{r.template_suggestion}</span>}
                 {sheetByPage ? (
                   (() => {
                     const s = sheetByPage.get(r.page);
                     return s ? (
-                      <span className="chip chip--ok" title="컷 시트">
-                        컷 시트 ✓{s.width && s.height ? ` ${s.width}×${s.height}` : ""} 컷 {s.panels ?? "?"} · 텍스트 {s.texts ?? "?"}
+                      <span className="chip chip--ok" title="레이아웃">
+                        레이아웃 ✓{s.width && s.height ? ` ${s.width}×${s.height}` : ""} 컷 {s.panels ?? "?"} · 텍스트 {s.texts ?? "?"}
                       </span>
                     ) : (
-                      <span className="chip chip--warn" title="컷 시트">컷 시트 없음</span>
+                      <span className="chip chip--warn" title="레이아웃">레이아웃 없음</span>
                     );
                   })()
                 ) : null}
@@ -690,81 +633,6 @@ function ContiBlockView({
  * Stage 8 — the artist's page. What you read here is the page as it will be
  * drawn: the summary brief, then one caption per panel and per lettering box.
  */
-function ArtworkMade({
-  rows,
-  selectedPages,
-  onTogglePage,
-}: {
-  rows: PageRow[];
-  block: number;
-  selectedPages?: number[];
-  onTogglePage?: (page: number) => void;
-}) {
-  if (rows.length === 0) {
-    return (
-      <EmptyState
-        title="아직 원고가 없습니다."
-        hint="콘티를 실행하면 컷 시트와 함께 만화가가 각 페이지를 그립니다."
-      />
-    );
-  }
-  return (
-    <div className="stack" style={{ gap: "var(--s-3)" }}>
-      <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
-        원고 — 만화가가 콘티를 보고 그린 페이지입니다. 카드를 눌러 선택하면 그 페이지만 다시 그립니다.
-      </span>
-      {rows.map((r) => {
-        const panels = Array.isArray(r.panel_captions) ? r.panel_captions : [];
-        const texts = Array.isArray(r.text_captions) ? r.text_captions : [];
-        return (
-          <article
-            key={r.page}
-            className="card"
-            onClick={onTogglePage ? () => onTogglePage(r.page) : undefined}
-            style={{
-              padding: "var(--s-3)",
-              cursor: onTogglePage ? "pointer" : undefined,
-              outline: onTogglePage && selectedPages?.includes(r.page) ? "2px solid var(--primary)" : undefined,
-              outlineOffset: 1,
-            }}
-          >
-            <div className="row" style={{ gap: "var(--s-2)", alignItems: "center", flexWrap: "wrap" }}>
-              <span className="plan-card-page mono">{r.page}p</span>
-              <span className="chip">컷 {panels.length}</span>
-              <span className="chip">텍스트 {texts.length}</span>
-              {r.template_suggestion && <span className="chip mono">{r.template_suggestion}</span>}
-            </div>
-
-            {r.summary_caption && (
-              <div style={{ marginTop: "var(--s-2)" }}>
-                <div className="muted" style={{ fontSize: "var(--text-sm)", fontWeight: 600, marginBottom: 4 }}>
-                  페이지 아트 디렉션
-                </div>
-                <pre className="rules-pre" style={{ maxHeight: 160, whiteSpace: "pre-wrap" }}>{r.summary_caption}</pre>
-              </div>
-            )}
-
-            <div className="rows" style={{ marginTop: "var(--s-2)" }}>
-              {panels.map((p) => (
-                <div key={`p-${p.n}`} className="card" style={{ padding: "8px 10px", fontSize: "var(--text-sm)" }}>
-                  <span className="chip mono">컷 {p.n}</span>
-                  <div style={{ marginTop: 4 }}>{p.caption}</div>
-                </div>
-              ))}
-              {texts.map((t) => (
-                <div key={`t-${t.id}`} className="card" style={{ padding: "8px 10px", fontSize: "var(--text-sm)" }}>
-                  <span className="chip mono">{t.id}</span>
-                  <div style={{ marginTop: 4 }}>{t.caption}</div>
-                </div>
-              ))}
-            </div>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
 function BlockMade({
   rows,
   label,
@@ -798,7 +666,6 @@ function BlockMade({
       </span>
       <div className="plan-grid">
         {rows.map((r) => {
-          const split = r.split;
           const boxes = r.template_suggestion ? layouts.get(r.template_suggestion) : undefined;
           return (
             <article
@@ -834,7 +701,11 @@ function BlockMade({
                     </span>
                   )}
                   <div className="row" style={{ gap: "var(--s-1)", flexWrap: "wrap", marginTop: "auto" }}>
-                    {split && <span className="chip">{SPLIT_LABEL[split] ?? split}</span>}
+                    {r.focus_cuts && (
+                      <span className="chip">
+                        포커스 {r.focus_cuts.length}{r.focus_cuts.length ? ` · ${r.focus_cuts.join(", ")}` : " 없음"}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

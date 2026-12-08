@@ -13,7 +13,7 @@ import { api, type SkillAsset } from "../api";
 /** The craft documents each stage attaches to its prompt (mirrors registry.py). */
 const CRAFT: Record<string, string[]> = {
   "manga-3-bible": ["manga-craft/character-consistency.md"],
-  "manga-5-conti": ["manga-craft/comic-planning.md", "manga-craft/character-consistency.md"],
+  "manga-4-conti": ["manga-craft/comic-planning.md", "manga-craft/character-consistency.md"],
 };
 
 interface Body {

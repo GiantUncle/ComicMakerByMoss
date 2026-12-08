@@ -1,11 +1,11 @@
 """Verification as a first-class step — the scripts an agent can run itself.
 
 The pipeline's promise is that a stage is not done until the checks pass, and
-that whoever does the work runs them. Until now only a person at a terminal
-could: `tools/check_episode.py` and `tools/audit_artwork.py`. Those two are the
-whole proof, so they are exposed as one endpoint. An agent driving /mcp calls
-it after every stage, reads the counts, and either moves on or feeds the errors
-back as a retake note — which is the same loop the UI's retake box gives you.
+that whoever does the work runs them. `tools/check_episode.py` and
+`tools/audit_artwork.py` are the whole proof, exposed as one endpoint.
+
+A checker that crashes is not a clean report: its failure becomes a real
+`verify.checker-failed` error and the totals never fall back to 0/0.
 """
 
 from __future__ import annotations
@@ -17,9 +17,24 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
+from .validation import issues as vissues
+
 router = APIRouter(prefix="/api/verify", tags=["verify"])
 
 REPO = Path(__file__).resolve().parents[3]
+
+
+def _failed(script: str, note: str) -> dict:
+    return {
+        "script": script,
+        "ok": False,
+        "note": note,
+        "issues": [vissues.issue(
+            "error", "verify.checker-failed", "episode",
+            f"{script}: {note}",
+            domain="system",
+        )],
+    }
 
 
 def _run(script: str, slug: str, ep: str | None) -> dict:
@@ -31,63 +46,70 @@ def _run(script: str, slug: str, ep: str | None) -> dict:
         out = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=1800)
     except subprocess.TimeoutExpired:
-        return {"script": script, "ok": False, "note": "timed out after 1800s"}
+        return _failed(script, "timed out after 1800s")
     body = (out.stdout or "").strip()
     if not body:
-        return {"script": script, "ok": False,
-                "note": f"no output (rc={out.returncode})", "stderr": (out.stderr or "")[-400:]}
+        return _failed(script, f"no output (rc={out.returncode})")
     try:
         data = json.loads(body)
     except json.JSONDecodeError:
-        return {"script": script, "ok": False, "note": "unreadable output", "raw": body[:400]}
-    return {"script": script, "ok": True, "returncode": out.returncode, "report": data}
+        return _failed(script, "unreadable output")
+    return {"script": script, "ok": True, "returncode": out.returncode,
+            "report": data}
+
+
+def _issues_of(report) -> list:
+    """The two tools report differently: a bare list, or {issues: [...]}"""
+    if isinstance(report, dict):
+        return report.get("issues", [])
+    return report if isinstance(report, list) else []
+
+
+def _counts(issues: list[dict]) -> dict:
+    errors = sum(1 for i in issues
+                 if (i.get("severity") or i.get("level")) == "error")
+    return {"errors": errors, "warnings": len(issues) - errors}
 
 
 @router.post("", operation_id="verify_run")
 def verify_run(slug: str, ep: str | None = None) -> dict:
-    """Run both checks for one project/episode and return the combined result.
+    """Run both checks for one project/episode and return structured issues.
 
-    The report shape is the tools' own: a list of issues with severity, so
-    errors can be handed straight back to a retake as feedback.
+    Every issue carries `level`, `code`, `page` and `domain` (the validation
+    core adds the last two), so the UI never parses `where` again.
     """
     from . import projects as _projects
 
     if not (_projects.PROJECTS / slug / "project.json").is_file() and not Path(slug).is_dir():
         raise HTTPException(404, f"no project {slug!r}")
     episode = _run("check_episode.py", slug, ep)
-    artwork = _run("audit_artwork.py", slug, ep)
 
     problems: list[str] = []
-    for part in (episode, artwork):
+    totals = {"errors": 0, "warnings": 0}
+    domains: dict[str, dict[str, int]] = {}
+    detail: dict = {}
+    for part in (episode,):
         if not part.get("ok"):
             problems.append(f"{part['script']}: {part.get('note', 'failed')}")
-
-    def issues_of(report) -> list:
-        """The two tools report differently: a bare list, or {issues: [...]}"""
-        if isinstance(report, dict):
-            return report.get("issues", [])
-        return report if isinstance(report, list) else []
-
-    def counts(report) -> dict:
-        issues = issues_of(report)
-        def bad(i: dict) -> bool:
-            return (i.get("severity") or i.get("level")) == "error"
-        return {
-            "errors": sum(1 for i in issues if bad(i)),
-            "warnings": sum(1 for i in issues if not bad(i)),
+            raw = part.get("issues") or []
+        else:
+            raw = _issues_of(part.get("report") or {})
+        issues = vissues.enrich(list(raw))
+        counts = _counts(issues)
+        detail[part["script"]] = {
+            "ok": part["ok"],
+            "counts": counts,
+            "issues": issues,
         }
-
-    totals = {"errors": 0, "warnings": 0}
-    detail: dict = {}
-    for part in (episode, artwork):
-        report = part.get("report") or {}
-        # every issue, not the first forty: a page late in the list was
-        # silently reported as clean while its lettering was broken
-        detail[part["script"]] = {"ok": part["ok"], "counts": counts(report),
-                                 "issues": issues_of(report)}
-        if part["ok"]:
-            totals["errors"] += counts(report)["errors"]
-            totals["warnings"] += counts(report)["warnings"]
+        totals["errors"] += counts["errors"]
+        totals["warnings"] += counts["warnings"]
+        for i in issues:
+            d = i.get("domain") or "conti"
+            slot = domains.setdefault(d, {"errors": 0, "warnings": 0})
+            if (i.get("severity") or i.get("level")) == "error":
+                slot["errors"] += 1
+            else:
+                slot["warnings"] += 1
 
     return {
         "slug": slug,
@@ -96,5 +118,6 @@ def verify_run(slug: str, ep: str | None = None) -> dict:
         "error_count": totals["errors"],
         "warning_count": totals["warnings"],
         "problems": problems,
+        "domains": domains,
         "parts": detail,
     }

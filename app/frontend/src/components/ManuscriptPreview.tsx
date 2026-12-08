@@ -22,7 +22,11 @@ type SceneMarker = {
  * anchor figure, the object on the side the character looks toward (or the
  * centre of an insert) - never in a corner of a character-only cut.
  */
-function sceneMarkers(s: PreviewShape, texts: PreviewShape[] = []): SceneMarker[] {
+function sceneMarkers(
+  s: PreviewShape,
+  texts: PreviewShape[] = [],
+  pageWidth = 992,
+): SceneMarker[] {
   if (s.kind !== "panel") return [];
   const out: SceneMarker[] = [];
   const cx = s.x + s.w / 2;
@@ -109,8 +113,10 @@ function sceneMarkers(s: PreviewShape, texts: PreviewShape[] = []): SceneMarker[
   if (wantsObject) {
     // an object cut puts its subject in the centre of the cut. The lettering
     // moves aside (left/right); the object never slides up or down to make room.
-    const ow = Math.min(220, Math.max(90, s.w * 0.4));
-    const oh = Math.min(160, Math.max(70, s.h * 0.45));
+    // One marker ratio on every cut. Its size follows the page width, never
+    // the cut: the diamond is not squeezed or stretched to fit the panel.
+    const ow = pageWidth * 0.16;
+    const oh = ow;
     out.push({
       x: cx - ow / 2,
       y: cy - oh / 2,
@@ -263,7 +269,7 @@ export default function ManuscriptPreview({
       // the markers for the background/object the reader must see come first
       // in the cut, at the place each will actually be drawn
       const items: { x: number; y: number; label: string; panel?: number }[] =
-        sceneMarkers(p, mine).map((m) => ({ x: m.lx + 34, y: m.ly + 11, label: m.label, panel: p.n }));
+        sceneMarkers(p, mine, width).map((m) => ({ x: m.lx + 34, y: m.ly + 11, label: m.label, panel: p.n }));
       const usedH = new Set<string>();
       const usedT = new Set<number>();
       // the cut's own order, when the conti declares one: a figure id, or
@@ -427,7 +433,7 @@ export default function ManuscriptPreview({
               {/* where the reader must see a background or an object: the
                   marker uses the same silhouette formula as the figures -
                   same ink, same opacity, no border or dashed symbol */}
-              {showBorders && showFigures && sceneMarkers(s, shapes).map((m, i) => (
+              {showBorders && showFigures && sceneMarkers(s, shapes, width).map((m, i) => (
                 <g key={`marker-${i}`}>
                   {m.shape === "bg" ? (
                     <rect
@@ -588,7 +594,9 @@ export default function ManuscriptPreview({
                 When they do not fit they are drawn WHOLE and spill out - a
                 broken balloon must look broken and be reported, never be
                 silently clipped to the declared box */}
-            {showLettering && (() => {
+            {/* balloons carry their words inside comicaljs; only plain SFX
+                lettering is drawn here */}
+            {showLettering && (s.style === "plain" || !s.style) && (() => {
               // the words are wrapped to the box's own width - not to the
               // balloon's shape - and the block is centred top-to-bottom
               const ix = s.w * 0.03;
@@ -799,8 +807,8 @@ export default function ManuscriptPreview({
         </g>
       )}
       </svg>
-      {/* the balloons: comicaljs owns the outline, the shape and the tail */}
-      <ComicalBalloons model={model} />
+      {/* the balloons: comicaljs owns the text, the outline, the shape and the tail */}
+      <ComicalBalloons model={model} showLettering={showLettering} />
     </div>
   );
 }

@@ -73,14 +73,12 @@ stage runs once, an episode stage runs once per episode.
 | 1 | `manga-1-source` | episode | `episodes/<ep>/episode.json`, `episodes/<ep>/source/novel.txt` |
 | 2 | `manga-2-project` | project | `project.json` |
 | 3 | `manga-3-bible` | project | `bible/characters.json`, the episode's `cast` |
-| 4 | `manga-4-refsheets` | project | `bible/characters/<name-slug>/` |
-| 5 | `manga-5-conti` | episode | `episodes/<ep>/pages/page-NNN.conti.json` |
-| 7 | `manga-7-layout` | episode | `episodes/<ep>/pages/*.sheet.json`, `conti.layout` |
-| 8 | `manga-8-artwork` | episode | `episodes/<ep>/pages/*.art.json` |
-| 9 | `manga-9-prompts` | episode | `episodes/<ep>/prompts/` |
+| 4 | `manga-4-conti` | episode | `episodes/<ep>/pages/page-NNN.conti.json` |
+| 5 | `manga-5-layout` | episode | `episodes/<ep>/pages/*.sheet.json`, `conti.layout` |
 
 The page plan is derived inside every conti run; it is never dispatched as a
-stage of its own.
+stage of its own. After layout, the prompt is compiled from the conti + sheet
+and the image is generated — neither is a numbered stage.
 
 Dispatch the stage skill for the stage, one **block of 4 pages** at a time for
 the per-block stages, in order. Hand the worker the skill, the project and the
@@ -112,14 +110,11 @@ stop and report.
 | 1 source | `episode.json` parses, `id` + 3-lang `title` non-empty; `source/novel.txt` non-empty; `source/APPROVED` exists | gate / file presence |
 | 2 project | `project.json` parses; `project.canvas.tier` in `app.stages.build.library()["sizes"]`; `panels.min <= panels.max` | file presence |
 | 3 bible | `app.stages.validate.validate_bible(pool, episode_cast)` | `bible.bad-id` `bible.dup-id` `bible.no-descriptor` `bible.style-in-descriptor` `bible.anchors` `bible.no-signature` `bible.no-identifier` `bible.cast-unknown` (warn: `bible.name-langs`) |
-| 4 ref sheets | every `cast` id has `bible/characters/<slug>/sheet.prompt.txt` or approved image; `bible/SHEETS_APPROVED` exists | file presence |
-| 5 conti (per block) | `app.stages.validate.validate_conti(conti, project, require_layout=False)` per page | `conti.no-story-job` `conti.bad-page-type` `conti.bad-rhythm` `conti.bad-split` `conti.bad-tier` `conti.bad-reading` `conti.no-panels` `conti.panel-count` `conti.panel-no-beat` `conti.panel-no-tier` `conti.bad-shape` `conti.focus-cut` `conti.focus-mark` `conti.focus-on-even` `conti.anchor-count` `conti.dup-text-id` `conti.bad-kind` `conti.bad-bubble` `conti.bad-panel-ref` `conti.missing-lang` `conti.text-box-off-canvas` |
-| 6 page plan (derived) | `app.stages.validate.validate_derived_plan(plan, contis, project)` | `plan.not-derived` `plan.page-total` `plan.page-count` `plan.cut-count` `plan.cut-shapes` `plan.focus-cut` `plan.span` `plan.no-story-job` `plan.no-reader-state` `plan.no-hook` `plan.bad-page-type` `plan.bad-rhythm` `plan.bad-split` `plan.orphan-page` |
-| 7 layout (per block) | `app.stages.validate.validate_conti(conti, project, require_layout=True)` and `validate_draft(draft, project)` per `page-NNN.sheet.json` | `conti.bad-template` `conti.panel-mismatch` `layout.wrong-shape` `episode.repeat-layout` `canvas.bad` `summary.no-caption` `items.empty` `item.bad-bbox` `item.text-empty` `panels.overlap` — **no warning allowed** (`item.text-too-small` `page.panel-count` `page.detail-cuts` count as fail for build) |
-| 8 artwork (per page) | `app.stages.validate.validate_artwork(art, conti)` per `page-NNN.art.json` | `art.missing-page` `art.no-summary` `art.panel-missing` `art.text-missing` `art.empty-caption` (warn: `art.position-prefix` `art.conti-copied` `art.names-a-person`) |
-| 9 prompts (per block) | compile is re-run; `app.stages.validate.validate_prompt(prompt_obj, w, h, project)` per `page-NNN.prompt.txt`; `page-NNN.negative.txt` has the three blocks (`painterly`/`clean`/`lineart` + age) | `summary.no-caption` `prompt.coord-space` `item.*` (above, with `compiled=True`: **no `ref_id`** allowed — `item.ref-id-leaked`) FKEY trigger present; negative three sections present — **no warning allowed** |
+| 4 conti (per block) | `app.stages.validate.validate_conti(conti, project, require_layout=False)` per page | `conti.no-story-job` `conti.bad-page-type` `conti.bad-rhythm` `conti.focus-cuts` `conti.focus-count` `conti.focus-dup` `conti.bad-tier` `conti.bad-reading` `conti.no-panels` `conti.panel-count` `conti.panel-no-beat` `conti.panel-no-tier` `conti.bad-shape` `conti.focus-cut` `conti.focus-marks` `conti.anchor-count` `conti.dup-text-id` `conti.bad-kind` `conti.bad-bubble` `conti.bad-panel-ref` `conti.missing-lang` `conti.text-box-off-canvas` |
+| 5 layout (per block) | `app.stages.validate.validate_conti(conti, project, require_layout=True)` and `validate_draft(draft, project)` per `page-NNN.sheet.json` | `conti.bad-template` `conti.panel-mismatch` `layout.wrong-shape` `episode.repeat-layout` `canvas.bad` `summary.no-caption` `items.empty` `item.bad-bbox` `item.text-empty` `panels.overlap` — **no warning allowed** (`item.text-too-small` `page.panel-count` `page.detail-cuts` count as fail for build) |
+| derived page plan (not a stage) | `app.stages.validate.validate_derived_plan(plan, contis, project)` | `plan.not-derived` `plan.page-total` `plan.page-count` `plan.cut-count` `plan.cut-shapes` `plan.focus-cuts` `plan.span` `plan.no-story-job` `plan.no-reader-state` `plan.no-hook` `plan.bad-page-type` `plan.bad-rhythm` `plan.orphan-page` |
 
-Episode-wide net — after stages 5–9, and before the wrap, run the same tool the
+Episode-wide net — after stages 4–5, and before the wrap, run the same tool the
 GUI checks use so plan, conti, layout reuse and prompt geometry are checked together:
 
 ```
@@ -182,17 +177,15 @@ When the last stage passes, report only what the user needs:
 1. The project and its settings — canvas tier, reading direction, languages,
    style, panel range.
 2. Each episode: its id, title, page count and block count.
-3. Where the prompts are:
-   `projects/<slug>/episodes/<ep>/prompts/`.
-4. The open item, if any — for example reference sheets that are prompts only, so
-   the wiring is dormant and the pages carry descriptors.
-5. Nothing else. The files are the deliverable.
+3. Each page's layout sheet:
+   `projects/<slug>/episodes/<ep>/pages/page-NNN.sheet.json`.
+4. Nothing else. The files are the deliverable. The prompt for an image is
+   compiled from the conti + sheet on demand.
 
 ## 7. Non-negotiables
 
 The orchestrator enforces these when verifying, and never overrides them:
 
-- `page_total` is a multiple of 4.
 - One page is one image and one compiled prompt.
 - Character distribution follows R-A~R-E.
 - Panels come from `instantiate_layout.py` and follow grammar R1-R21.

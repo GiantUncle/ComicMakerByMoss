@@ -5,10 +5,10 @@ description: Run once per episode. Turns the approved brief into a storyboard sp
 
 # Plan (the storyboard spec)
 
-This is **not** the manga plan. A comic page is one still frame, so there are no
-panels, no template, no split. This stage writes a **spec** every page is built
-from: the camera, the place, who is on the page, the state carried over from the
-previous frame, the one thing that changes, the line, and any sound.
+A comic page is one still frame, so there are no panels, no template, no split.
+This stage writes a **spec** every page is built from: the camera, the place,
+who is on the page, the state carried over from the previous frame, the one thing
+that changes, the line, and any sound.
 
 Read `../manga-craft/twitter-comic.md` first — it is the mode brief.
 
@@ -28,7 +28,7 @@ another artist could draw it and get the same page.
 ```jsonc
 {
   "slug": "…",
-  "page_total": 4,                       // a multiple of 4
+  "page_total": 4,
   "moment_basis": "why this many frames",
 
   // one place, fixed for the whole comic
@@ -80,15 +80,11 @@ another artist could draw it and get the same page.
   that changes more than one thing is two frames.
 - **`sfx`**: if the moment has a sound, name it; a comic with no sound effects is
   usually wrong — the earbud clicks, the doors hiss, a mug meets the table.
-- `page_total` is a multiple of 4. No `template_suggestion`, `panel_target`,
-  `split` or `focus` — those are manga cut fields and the validator rejects them.
+- No `template_suggestion`, `panel_target`, `split` or `focus` — those are manga
+  cut fields and the validator rejects them.
 
 ## Done when
 
-- `comic-plan.json` parses; `page_total` is a multiple of 4; `setting`,
-  `through_line`, `look` and `tags` are present; one page per frame with
-  `camera`, `in_frame`, `state_in`, `moment` (and, from page 2, `change`).
-
-## Hand over
-
-Say the storyboard spec is written.
+- `comic-plan.json` parses; `setting`, `through_line`, `look` and `tags` are
+  present; one page per frame with `camera`, `in_frame`, `state_in`, `moment`
+  (and, from page 2, `change`).

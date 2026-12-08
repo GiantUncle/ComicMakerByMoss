@@ -5,7 +5,7 @@ the number of beats, the dialogue density, time shifts and where the episode
 breaks. This tool asks a model for that judgement *with its reasons*, turns the
 qualitative part (density, beat count) into a page band with a fixed formula so
 two sessions judge the same way, validates the result against the hard
-constraints (a multiple of four, 4..32 pages, a legal panel range), stores it at
+constraints (4..32 pages, a legal panel range), stores it at
 `episodes/<ep>/source/assessment.json`, and can copy the accepted values into
 `project.json`. The conti (stage 5) still owns the real page split.
 
@@ -68,25 +68,41 @@ Return one JSON object and nothing else:
   "page_total_basis": "why this count fits this story, in 2-3 sentences",
   "panel_range": {"min": 3, "max": 5, "basis": "why this range"},
   "page_breakdown": [
-    {"page": 1, "beat": "what this page does", "page_type": "character_intro|dialogue|debate|montage|process|reaction|reveal|action|transition", "rhythm": "varied|repeat"}
+    {"page": 1, "beat": "what this page does", "page_type": "character_intro|dialogue|debate|montage|process|reaction|reveal|action|transition", "focus_count": 1, "rhythm": "varied|repeat"}
   ],
-  "cast": [{"id": "name-slug", "label": "the name as written", "role": "lead|support|minor"}],
+  "cast": [{"id": "name-slug", "label": "the name as written", "role": "lead|support|minor", "first_page": 1}],
   "locations": ["where the scenes happen"],
   "tone": "one sentence on the register",
   "content_flags": ["suicide", "workplace_abuse", "sexual_content", "violence", "revenge"]
 }
 
 How the page count is decided (read this before you answer):
-- The band (floor / recommended / ceiling) is a GUIDELINE, not a rule. The hard
-  rules are only: a multiple of 4, between 4 and 32.
+- The band (floor / recommended / ceiling) is a GUIDELINE, not a rule. The only
+  hard range is 4..32 pages; four pages is the recommended working block, so a
+  count like 21 is legal and the last block is simply short.
+- Every cast entry names the page where that character FIRST appears, for
+  continuity. First appearance does NOT make the page `character_intro`: a
+  character first seen in an action or dialogue page is anchored there, and the
+  page keeps the type its beat needs. `character_intro` is chosen only when the
+  page itself is about meeting the person (the source spends lines on face,
+  body or clothes).
+- Every page names `focus_count`: how many moments that page shows at equal
+  weight. It is read from the beat, never from page_type.
+    0  a continuous sequence or procedure with no decisive moment (a process,
+       a montage, a time/place bridge). The cuts are cut evenly.
+    1  one moment carries the page: one line that turns, one reaction, one
+       reveal, one impact.
+    2  two moments carry the page: a confrontation where both faces answer, a
+       before/after, two characters introduced together, two simultaneous
+       reveals. Both cuts are the largest.
+    3  a triptych: three parallel images the source gives as one beat. Rare.
+  Two people in a cut is not two moments: give 2 only when both carry the page.
 - `episode_pages` is the number the user chose. If the user has not chosen, use
   the recommended value and set page_count_source "ai". If the user asks for a
   different count, set page_count_source "user" and write the breakdown to
   exactly that count (compress below the band, expand above it).
 - Be honest: the number you report is the number your page_breakdown actually
   has. Never report 16 while writing 12 entries.
-- If the user asks for a count that is not a multiple of 4 (e.g. 30), say the
-  pipeline needs a multiple of 4 and offer the nearest legal values (28 or 32).
 - A new location or time shift never gets a page by itself; it must carry a beat.
 """
 
@@ -192,10 +208,10 @@ def _validate(data: dict, measured: dict) -> tuple[list[dict], dict]:
         data["episode_pages"] = b["recommended"]
         data["page_count_source"] = "ai"
     else:
-        if (not isinstance(stated, int) or stated % 4 or not (4 <= stated <= 32)):
+        if not isinstance(stated, int) or not (4 <= stated <= 32):
             out.append(issue(
                 "error", "assessment.page-count", "assessment",
-                f"episode_pages {stated!r} must be a multiple of 4 in 4..32"))
+                f"episode_pages {stated!r} must be an integer in 4..32"))
         else:
             source = data.get("page_count_source")
             data["page_count_source"] = source if source in ("ai", "user") else (
@@ -233,6 +249,18 @@ def _validate(data: dict, measured: dict) -> tuple[list[dict], dict]:
             if not str(row.get("beat") or "").strip():
                 out.append(issue("error", "assessment.empty-beat", f"page {i}",
                                  "beat is empty"))
+            fc = row.get("focus_count")
+            if not isinstance(fc, int) or not (0 <= fc <= 3):
+                out.append(issue(
+                    "error", "assessment.bad-focus-count", f"page {i}",
+                    f"focus_count {fc!r} must be 0, 1, 2 or 3 — the number of "
+                    "moments the page shows at equal weight"))
+            if row.get("page_type") not in (
+                    "character_intro", "dialogue", "debate", "montage",
+                    "process", "reaction", "reveal", "action", "transition"):
+                out.append(issue(
+                    "error", "assessment.bad-page-type", f"page {i}",
+                    f"page_type {row.get('page_type')!r} is not a known type"))
 
     cast = data.get("cast")
     if not isinstance(cast, list) or not cast:
@@ -249,6 +277,17 @@ def _validate(data: dict, measured: dict) -> tuple[list[dict], dict]:
                 out.append(issue("error", "assessment.dup-cast", f"cast[{i}]",
                                  f"duplicate cast id {cid!r}"))
             seen.add(cid)
+            fp = c.get("first_page")
+            if fp is None:
+                continue
+            if not isinstance(fp, int) or not (1 <= fp <= pages):
+                out.append(issue(
+                    "error", "assessment.bad-first-page", f"cast[{i}]",
+                    f"first_page {fp!r} must be a page number in 1..{pages}"))
+                continue
+            # first_page is continuity metadata, not a page type: a character
+            # can first appear inside an action or dialogue page. Only a page
+            # whose own beat is the introduction is `character_intro`.
 
     flags = data.get("content_flags")
     if flags is not None and not isinstance(flags, list):

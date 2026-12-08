@@ -66,7 +66,7 @@ def stage_contract(stage: str) -> dict:
     if st is None:
         raise HTTPException(404, f"unknown stage {stage!r}")
     try:
-        contract = (skills.read_asset(f"{stage}/SKILL.md").get("content") or "").strip()
+        contract = (skills.read_asset(f"{st.id}/SKILL.md").get("content") or "").strip()
     except Exception:                                     # pragma: no cover
         contract = ""
     if not contract and st.mode == "deterministic":
@@ -75,7 +75,7 @@ def stage_contract(stage: str) -> dict:
     craft = {}
     for name in st.craft:
         try:
-            craft[name] = (skills.read_asset(f"{stage}/{name}").get("content") or "").strip()
+            craft[name] = (skills.read_asset(f"{st.id}/{name}").get("content") or "").strip()
         except Exception:                                 # pragma: no cover
             craft[name] = ""
     return {
@@ -213,20 +213,17 @@ async def retake_cut(body: RetakeCutIn) -> dict:
         try:
             def _rebuild(page: int) -> dict:
                 conti = runner.run(
-                    body.slug, "manga-5-conti", ep=body.episode,
+                    body.slug, "manga-4-conti", ep=body.episode,
                     cuts=[{"page": page, "n": body.panel}],
                     feedback=body.feedback or None, actor=body.actor,
                 )
                 plan = runner.run(body.slug, "manga-6-page-plan", ep=body.episode,
                                   actor=body.actor)
-                sheet = runner.run(body.slug, "manga-7-layout", ep=body.episode,
+                sheet = runner.run(body.slug, "manga-5-layout", ep=body.episode,
                                    pages=[page], actor=body.actor)
-                art = runner.run(body.slug, "manga-8-artwork", ep=body.episode,
-                                 pages=[page], actor=body.actor)
-                prompts = runner.run(body.slug, "manga-9-prompts", ep=body.episode,
-                                     pages=[page], actor=body.actor)
-                return {"conti": conti, "plan": plan, "sheet": sheet,
-                        "art": art, "page": prompts}
+                # the prompt is compiled from the conti + sheet by the image
+                # tool; there is no stored art/prompt stage to rebuild here
+                return {"conti": conti, "plan": plan, "sheet": sheet}
 
             return await run_in_threadpool(_rebuild, body.page)
         except runner.StageError as e:

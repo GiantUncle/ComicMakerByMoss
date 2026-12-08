@@ -18,12 +18,9 @@ export const STAGE_LABEL: Record<string, string> = {
   "manga-1-source": "스토리",
   "manga-2-project": "프로젝트 설정",
   "manga-3-bible": "캐스트",
-  "manga-4-refsheets": "레퍼런스 시트",
-  "manga-5-conti": "콘티 — 페이지 분할 · 컷 · 모양 · 대사 (KO/EN/JA)",
+  "manga-4-conti": "콘티 — 페이지 분할 · 컷 · 모양 · 대사 (KO/EN/JA)",
   "manga-6-page-plan": "페이지 계획 — 콘티에서 파생",
-  "manga-7-layout": "레이아웃 — 콘티의 모양에 맞춰 칸막이",
-  "manga-8-artwork": "원고 — 만화가가 페이지를 그린다",
-  "manga-9-prompts": "프롬프트",
+  "manga-5-layout": "레이아웃 — 콘티의 모양에 맞춰 칸막이",
   "comic-1-brief": "브리프",
   "comic-5-plan": "순간 계획",
   "comic-6-scene": "장면 — 프레임을 그린다",
@@ -68,11 +65,11 @@ export default function StageRunner({  slug,
   type BatchItem = { block: number; pages: string; ok: boolean; note?: string; error?: string };
   const [batch, setBatch] = useState<{ running: boolean; mode: "run" | "retake"; current: number; total: number; items: BatchItem[] } | null>(null);
 
-  const perBlock = stage === "manga-5-conti" || stage === "manga-7-layout" || stage === "manga-8-artwork" || stage === "manga-9-prompts" || stage === "comic-6-scene" || stage === "comic-7-prompts";
-  const pageScoped = stage === "manga-5-conti" || stage === "comic-5-plan" || perBlock;
+  const perBlock = stage === "manga-4-conti" || stage === "manga-5-layout" || stage === "comic-6-scene" || stage === "comic-7-prompts";
+  const pageScoped = stage === "manga-4-conti" || stage === "comic-5-plan" || perBlock;
   // the episode page count belongs to the conti: it splits the story into pages
-  const isPlan = stage === "manga-5-conti" || stage === "comic-5-plan";
-  const isModelStage = stage === "manga-1-source" || stage === "manga-3-bible" || stage === "manga-5-conti" || stage === "manga-8-artwork" || stage === "comic-1-brief" || stage === "comic-5-plan" || stage === "comic-6-scene";
+  const isPlan = stage === "manga-4-conti" || stage === "comic-5-plan";
+  const isModelStage = stage === "manga-1-source" || stage === "manga-3-bible" || stage === "manga-4-conti" || stage === "comic-1-brief" || stage === "comic-5-plan" || stage === "comic-6-scene";
   const rkey = runKey(slug, ep, stage, perBlock ? block : 1);
   const runState = useSyncExternalStore(subscribeRun, () => getRun(rkey), () => getRun(rkey));
   const { busy: runBusy, result, error } = runState;
@@ -121,7 +118,6 @@ export default function StageRunner({  slug,
         block: perBlock ? block : 1,
         dry: true,
         ...(isPlan ? { episode_pages: planPages } : {}),
-        ...(stage === "manga-8-artwork" && selectedPages.length === 1 ? { pages: selectedPages } : {}),
       });
       setPromptData({
         system: String((r as unknown as { system?: string }).system ?? ""),
@@ -143,7 +139,7 @@ export default function StageRunner({  slug,
   async function afterConti(b: number) {
     if (b < blocks) return;
     for (let k = 1; k <= Math.max(1, blocks); k++) {
-      await api.runStage({ slug, stage: "manga-7-layout", episode: ep, block: k, dry: false });
+      await api.runStage({ slug, stage: "manga-5-layout", episode: ep, block: k, dry: false });
     }
   }
 
@@ -172,7 +168,7 @@ export default function StageRunner({  slug,
         dry: false,
         ...(isPlan ? { episode_pages: planPages } : {}),
       });
-      if (stage === "manga-5-conti") {
+      if (stage === "manga-4-conti") {
         const b = perBlock ? block : 1;
         await afterConti(b);
       } else if (stage === "comic-6-scene") {
@@ -189,10 +185,6 @@ export default function StageRunner({  slug,
   }
 
   async function submitReply() {
-    if (stage === "manga-8-artwork" && selectedPages.length !== 1) {
-      setPromptError("8단계(원고)는 페이지 카드에서 페이지를 하나만 선택하세요.");
-      return;
-    }
     setReplyBusy(true);
     setPromptError(null);
     try {
@@ -203,7 +195,6 @@ export default function StageRunner({  slug,
         block: perBlock ? block : 1,
         dry: false,
         ...(isPlan ? { episode_pages: planPages } : {}),
-        ...(stage === "manga-8-artwork" ? { pages: selectedPages } : {}),
         ...(feedback.trim() ? { feedback: feedback.trim() } : {}),
         ...(replyText.trim() ? { reply: replyText } : {}),
       });
@@ -240,14 +231,14 @@ export default function StageRunner({  slug,
           } else {
             await api.runStage({ slug, stage, episode: ep, block: b, dry: false });
           }
-          // the derived plan, layout, artwork and prompts follow the conti
-          // in the same step; do not make the user run them separately.
-          if (stage === "manga-5-conti") {
+          // the page plan is derived inside the conti run, and the layout
+          // follows the last block; do not make the user run them separately.
+          if (stage === "manga-4-conti") {
             await afterConti(b);
           } else if (stage === "comic-6-scene") {
             await api.runStage({ slug, stage: "comic-7-prompts", episode: ep, block: b, dry: false });
           }
-          items.push({ block: b, pages: blockRange(b), ok: true, note: stage === "manga-5-conti" ? "완료 (콘티+계획+레이아웃+원고+프롬프트)" : stage === "comic-6-scene" ? "완료 (장면+프롬프트)" : "완료" });
+          items.push({ block: b, pages: blockRange(b), ok: true, note: stage === "manga-4-conti" ? "완료 (콘티+계획+레이아웃)" : stage === "comic-6-scene" ? "완료 (장면+프롬프트)" : "완료" });
         } catch (e) {
           items.push({ block: b, pages: blockRange(b), ok: false, error: String(e) });
           setBatch({ running: false, mode, current: b, total, items: [...items] });
@@ -261,7 +252,7 @@ export default function StageRunner({  slug,
         setReviewTick((t) => t + 1);
       }
       setBatch({ running: false, mode, current: total, total, items: [...items] });
-      setRun(runKey(slug, ep, stage, total), { result: { stage, note: stage === "manga-5-conti"
+      setRun(runKey(slug, ep, stage, total), { result: { stage, note: stage === "manga-4-conti"
         ? `전체 ${total * 4}p 완료 — 콘티·페이지 계획·레이아웃까지 자동 생성`
         : `전체 ${total * 4}p 처리 완료` } as any });
       setFeedback("");
@@ -293,7 +284,7 @@ export default function StageRunner({  slug,
         feedback: feedback.trim() || "전체 다시 실행",
         ...(isPlan ? { episode_pages: planPages } : {}),
       });
-      if (stage === "manga-5-conti") {
+      if (stage === "manga-4-conti") {
         const b = perBlock ? block : 1;
         await afterConti(b);
       }
@@ -334,7 +325,7 @@ export default function StageRunner({  slug,
         try {
           await api.retakeStage({ slug, stage, episode: ep, block: b, feedback: fb, pages: byBlock.get(b) });
           // a redrawn conti drags its plan and layout with it
-          if (stage === "manga-5-conti") {
+          if (stage === "manga-4-conti") {
             await afterConti(b);
           } else if (stage === "comic-6-scene") {
             const sel = byBlock.get(b);
@@ -603,9 +594,7 @@ export default function StageRunner({  slug,
                 />
                 <div className="row" style={{ gap: "var(--s-2)", alignItems: "center" }}>
                   <span className="muted" style={{ fontSize: "var(--text-sm)", marginRight: "auto" }}>
-                    {stage === "manga-8-artwork"
-                      ? `원고는 한 번에 한 페이지 — 페이지 카드에서 ${selectedPages.length === 1 ? `${selectedPages[0]}p 선택됨` : "페이지 1개를 선택하세요"}.`
-                      : perBlock ? `화면의 범위 기준입니다.` : "지금 화면의 범위 기준입니다."}
+                    {perBlock ? `화면의 범위 기준입니다.` : "지금 화면의 범위 기준입니다."}
                   </span>
                   <button
                     className="btn btn--primary"

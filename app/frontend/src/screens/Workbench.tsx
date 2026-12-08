@@ -58,7 +58,7 @@ export default function Workbench({
         setPrompt(r.prompt);
         setTemplateId(r.layout.template_id ?? "");
         setPanelCount(r.panel_count);
-        setHistory(h.filter((s) => s.stage === "manga-5-conti" || s.stage === "manga-7-layout" || s.stage === "manga-8-artwork" || s.stage === "manga-9-prompts"));
+        setHistory(h.filter((s) => s.stage === "manga-4-conti" || s.stage === "manga-5-layout"));
       })
       .catch((e) => setError(String(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -203,8 +203,8 @@ export default function Workbench({
               <span className="chip">이 페이지 컷 {panelCount}개</span>
             </div>
             <p className="muted" style={{ fontSize: "var(--text-sm)", margin: 0 }}>
-              레이아웃(컷 분할)은 <strong>5단계 페이지 계획</strong>에서 페이지별 <strong>‘레이아웃’</strong> 버튼으로
-              시각적으로 선택합니다. 여기서는 결과를 확인하고 컷 내용만 고칩니다.
+              레이아웃(컷 분할)은 <strong>5단계 레이아웃</strong>이 콘티의 모양에 맞춰 정합니다.
+              여기서는 결과를 확인하고 컷 내용만 고칩니다.
             </p>
             {templateId && (
               <p className="mono" style={{ fontSize: "var(--text-sm)", margin: 0 }}>

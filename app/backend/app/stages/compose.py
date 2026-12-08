@@ -69,7 +69,8 @@ def _shot_key(shot: str | None) -> str:
     return "medium"
 
 
-def figure_slots(cut: dict, panel_box: list[float]) -> list[dict[str, Any]]:
+def figure_slots(cut: dict, panel_box: list[float],
+                 reading: str = "rtl") -> list[dict[str, Any]]:
     """Who is in the cut and where their body sits in the frame.
 
     `x/y/w/h` is the FULL body box, which may extend past the cut: the panel
@@ -96,11 +97,13 @@ def figure_slots(cut: dict, panel_box: list[float]) -> list[dict[str, Any]]:
     subject = str(eye.get("subject") or anchor)
     facing = "right" if direction == "right" else "left" if direction == "left" else "front"
 
-    # the subject stands on the side its look comes from, leaving the far side
-    # open: a figure facing right sits left, with the empty looking-room right
-    subject_left = facing != "left"
+    # the figure sits on the side the cut is read from, leaving the far side
+    # for the reply: RTL starts on the right, LTR on the left. The gaze
+    # (`facing`) is separate - it says where the character looks, not where
+    # the page is read from.
+    subject_left = reading == "ltr"
     if direction not in ("left", "right"):
-        subject_left = int(cut.get("n") or 1) % 2 == 1
+        subject_left = reading == "ltr"
     near = 0.34 if subject_left else 0.66
     far = 1.0 - near
 
@@ -115,7 +118,7 @@ def figure_slots(cut: dict, panel_box: list[float]) -> list[dict[str, Any]]:
     slots: list[dict[str, Any]] = []
     if k == 1:
         w, h, top = body(frac, 0.20 if shot in ("close", "extreme_close") else 0.14)
-        cx = px + pw * (near if facing != "front" else 0.5 + (0.12 if subject_left else -0.12))
+        cx = px + pw * (near if facing != "front" else 0.5 + (-0.12 if subject_left else 0.12))
         slots.append({
             "id": ids[0], "x": cx - w / 2, "y": top, "w": w, "h": h,
             "crop": shot, "facing": facing, "depth": 1.0,
@@ -432,12 +435,33 @@ def place_box(
     placed: list[list[float]] | None = None,
     speaker: str | None = None,
     allow_blocked: bool = False,
+    page_box: list[float] | None = None,
+    stack: list[list[float]] | None = None,
+    first_text: bool = False,
+    multi_text: bool = False,
+    object_cut: bool = False,
 ) -> list[int] | None:
-    """Place a carrier of a known size in the cut's free area."""
+    """Place a carrier of a known size in the cut's free area.
+
+    `page_box` is the canvas: a carrier may straddle a gutter, but never the
+    page edge (a balloon drawn off the page is lost).
+    """
     placed = placed or []
+    page = [float(v) for v in (page_box or [-1e9, -1e9, 1e9, 1e9])]
+
+    def on_page(box: list[float]) -> bool:
+        return (box[0] >= page[0] - 0.5 and box[1] >= page[1] - 0.5
+                and box[2] <= page[2] + 0.5 and box[3] <= page[3] + 0.5)
     px, py, px2, py2 = [float(v) for v in panel_box]
     pw, ph = px2 - px, py2 - py
     m = max(14.0, ph * 0.025)
+    cy = (py + py2) / 2
+    if object_cut:
+        # the object keeps the centre; the carrier sits to one side at the
+        # object's height, never above or below it
+        x1 = px + m if reading != "ltr" else px + pw - m - w
+        y1 = max(py + m, min(cy - h / 2, py + ph - m - h))
+        return [round(x1), round(y1), round(x1 + w), round(y1 + h)]
     heads = [head_box(f) for f in figures]
 
     sp_head = None
@@ -455,21 +479,27 @@ def place_box(
     if subj is None and figures:
         subj = figures[0]
     look = str((subj or {}).get("facing") or "")
-    if look == "right":
+    if figures:
+        # any figure in the cut: the carrier sits on the reading-end side
+        # (left for RTL), whichever way the figure looks
+        side = 0.22 if reading != "ltr" else 0.78
+    elif look == "right":
         side = 0.22
     elif look == "left":
         side = 0.78
+    # no side flip for a second carrier: two balloons sit in one column,
+    # stacked downward, so the line still ends on the reading-end side
+    if multi_text:
+        # two carriers in one cut read right -> left: the first starts on the
+        # reading-start side, the second below it on the reading-end side
+        first_side = 0.78 if reading != "ltr" else 0.22
+        later_side = 0.22 if reading != "ltr" else 0.78
+        side = first_side if first_text else later_side
     elif subj is not None:
         hb = head_box(subj)
         side = 0.22 if (hb[0] + hb[2]) / 2 > px + pw / 2 else 0.78
     else:
         side = 0.78 if reading != "ltr" else 0.22
-    if placed:
-        # a second carrier goes opposite the one already there: two balloons
-        # in one column read as a single stack
-        prev = (placed[-1][0] + placed[-1][2]) / 2
-        side = 0.78 if prev < px + pw / 2 else 0.22
-
     if kind == "narration":
         edge_right = reading != "ltr"
         options = [px + pw - m - w, px + m] if edge_right else [px + m, px + pw - m - w]
@@ -479,6 +509,8 @@ def place_box(
             if best_hit is None or hit < best_hit:
                 best_x, best_hit = x1, hit
         x1 = best_x
+        if page_box is not None:
+            x1 = max(page[0], min(x1, page[2] - w))
         y1 = py + m
         for hb in heads:
             if _overlap([x1, y1, x1 + w, y1 + h], hb) > 0:
@@ -490,6 +522,8 @@ def place_box(
         return [round(x1), round(y1), round(x1 + w), round(y1 + h)]
     if kind == "sfx":
         x1 = px + m if reading != "ltr" else px + pw - m - w
+        if page_box is not None:
+            x1 = max(page[0], min(x1, page[2] - w))
         y1 = py + ph - m - h
         for q in placed:
             if _overlap([x1, y1, x1 + w, y1 + h], q) > 0:
@@ -515,6 +549,18 @@ def place_box(
                    if py - h * 0.35 <= v <= py + ph - h * 0.65})
     cols = sorted({round(v) for v in cols
                    if px - w * 0.45 <= v <= px + pw - w * 0.55})
+    # reading order inside a cut is top to bottom: a line is read after the
+    # face that speaks it and after the line above it, so it is placed below
+    # them, never above.
+    if sp_head is not None:
+        below = [v for v in rows if v + h >= sp_head[3] - 2]
+        if below:
+            rows = below
+    if stack:
+        floor = max(q[3] for q in stack)
+        below = [v for v in rows if v >= floor + m]
+        if below:
+            rows = below
     best: tuple[float, float, float] | None = None
     fallback: tuple[float, float, float] | None = None
     for y1 in rows:
@@ -522,6 +568,8 @@ def place_box(
             box = [x1, y1, x1 + w, y1 + h]
             if (x1 < px - w * 0.45 or x1 + w > px + pw + w * 0.45
                     or y1 < py - h * 0.35 or y1 + h > py + ph + h * 0.35):
+                continue
+            if page_box is not None and not on_page([x1, y1, x1 + w, y1 + h]):
                 continue
             score = 0.0
             # a carrier sits high in the cut when it can
@@ -589,6 +637,11 @@ def author_box(
     floor: float = 12.0,
     bubble: str = "round",
     narrow: float = 1.0,
+    page_box: list[float] | None = None,
+    stack: list[list[float]] | None = None,
+    first_text: bool = False,
+    multi_text: bool = False,
+    object_cut: bool = False,
 ) -> tuple[float, list[int] | None, float]:
     """Largest readable type whose box still has a free slot in the cut.
 
@@ -611,7 +664,10 @@ def author_box(
                 return size, None, usable
             size -= 2.0
             continue
-        box = place_box(panel_box, figures, w, h, kind, reading, placed, speaker)
+        box = place_box(panel_box, figures, w, h, kind, reading, placed, speaker,
+                        page_box=page_box, stack=stack,
+                        first_text=first_text, multi_text=multi_text,
+                        object_cut=object_cut)
         if box is not None:
             return size, box, usable
         if strict:

@@ -67,6 +67,9 @@ def build(prompt: dict[str, Any], width: int, height: int) -> dict[str, Any]:
                 "text": item.get("text", ""),
                 "lines": _wrap(item.get("text", "")),
                 "chain": item.get("chain"),
+                # the conti text this shape was compiled from: the editor marks
+                # the balloon red when the validator names that id
+                "ref": item.get("ref_id"),
             })
         else:
             panels += 1

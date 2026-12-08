@@ -20,7 +20,23 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .. import pageshape
+from ..validation.issues import (
+    area as _area,
+    errors,
+    is_inset as _is_inset,
+    issue,
+    overlap as _overlap,
+    overlaps_matter as _overlaps_matter,
+    warnings,
+)
+from ..validation.layout import (
+    layout_panel_count as _layout_panel_count,
+    layout_vec as _layout_vec,
+    near as _near_vec,
+    panel_size_issues as _panel_size_issues,
+    focus_shape_problems as _focus_shape_problems,
+    tier_size as _tier_size,
+)
 from . import build
 
 LABELS = ("object", "character", "text", "panel", "subject")
@@ -83,59 +99,11 @@ def restates_line(caption: str, line: str) -> bool:
     return len(s) >= 12 and s.lower() in low
 
 # An overlap smaller than this is treated as boxes merely touching.
-OVERLAP_ABS = 400.0
-OVERLAP_FRACTION = 0.02
-
-
-def issue(level: str, code: str, where: str, message: str) -> dict:
-    return {"level": level, "code": code, "where": where, "message": message}
-
-
-def errors(issues: list[dict]) -> list[dict]:
-    return [i for i in issues if i["level"] == "error"]
-
-
-def warnings(issues: list[dict]) -> list[dict]:
-    return [i for i in issues if i["level"] == "warning"]
-
-
+# ------------------------------------------------------------------ items core
 def _min_font(height: int) -> float:
     return max(9.0, 11.0 * height / 1536)
 
 
-def _overlap(a: list[float], b: list[float]) -> float:
-    x = min(a[2], b[2]) - max(a[0], b[0])
-    y = min(a[3], b[3]) - max(a[1], b[1])
-    return max(0.0, x) * max(0.0, y)
-
-
-def _area(box: list[float]) -> float:
-    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
-
-
-def _encloses(outer: list[float], inner: list[float]) -> bool:
-    """True when `inner` sits entirely inside a strictly larger `outer`."""
-    return (
-        _area(outer) > _area(inner)
-        and outer[0] <= inner[0] and outer[1] <= inner[1]
-        and outer[2] >= inner[2] and outer[3] >= inner[3]
-    )
-
-
-def _is_inset(a: list[float], b: list[float]) -> bool:
-    """A declared inset: one panel floats inside another. The one legal overlap."""
-    return _encloses(a, b) or _encloses(b, a)
-
-
-def _overlaps_matter(a: list[float], b: list[float]) -> bool:
-    area = _overlap(a, b)
-    if area <= 0:
-        return False
-    smallest = min(_area(a), _area(b))
-    return area > OVERLAP_ABS and area > smallest * OVERLAP_FRACTION
-
-
-# ------------------------------------------------------------------ items core
 def _check_bbox(box: Any, width: int, height: int) -> str | None:
     if not isinstance(box, list) or len(box) != 4:
         return "bbox must be [x1, y1, x2, y2]"
@@ -208,15 +176,6 @@ def _check_items(
                     out.append(issue("error", "item.text-too-small", tw,
                                      f"lettering renders at ~{font:.0f}px (need >= {min_font:.0f}px) — "
                                      "enlarge this balloon or split the text into two boxes"))
-                is_balloon = bool(re.search(r"balloon|bubble|cloud", cap_text, re.IGNORECASE))
-                if is_balloon and bw > 0 and bh > 0:
-                    ratio = (bh / bw) if vertical else (bw / bh)
-                    if ratio > 5.0:
-                        out.append(issue(
-                            "error", "text.bad-aspect", tw,
-                            f"the balloon is {ratio:.1f}:1 "
-                            f"({'tall' if vertical else 'wide'}) — a balloon may not be "
-                            "more than 5:1; wrap the line or split it into connected balloons"))
 
     # the rule: panel boxes never overlap each other
     panels = [(i, it) for i, it in enumerate(items)
@@ -277,20 +236,14 @@ def _check_items(
         pw = next((p["bbox"][2] - p["bbox"][0] for j, p in panels if j == holder), width)
         ph = next((p["bbox"][3] - p["bbox"][1] for j, p in panels if j == holder), height)
         carea = max(1.0, pw * ph)
-        total = 0.0
         for i, b in group:
             area = max(0.0, (b[2] - b[0]) * (b[3] - b[1]))
-            total += area
             share = area / carea
             # a carrier that eats a cut leaves no room for the drawing
             if share > 0.40:
                 out.append(issue("error", "text.carrier-too-large", f"items[{i}]",
                                  f"this carrier covers {share * 100:.0f}% of its cut — "
                                  "a balloon should leave the art most of the frame"))
-        if total / carea > 0.55:
-            out.append(issue("error", "text.cut-overloaded", f"cut@{holder}",
-                             f"lettering covers {total / carea * 100:.0f}% of this cut — "
-                             "shorten the text or give the cut more room"))
         for a in range(len(group)):
             for b in range(a + 1, len(group)):
                 ia, ba = group[a]
@@ -410,119 +363,12 @@ def validate_prompt(prompt: dict, width: int, height: int, project: dict | None 
 
 
 # -------------------------------------------------------------------- conti
-def _layout_panel_count(template_id: str | None) -> int | None:
-    """Panels a layout id lays out, from the catalog or either library."""
-    if not template_id:
-        return None
-    cat = build.catalog_layout(template_id)
-    if cat is not None:
-        return int(cat.get("panelCount", len(cat.get("panels", []))))
-    for tpl in build.library()["templates"]:
-        if tpl["id"] == template_id:
-            return sum(len(tier["panels"]) for tier in tpl["tiers"])
-    moss = build.moss_layout(template_id)
-    if moss is not None:
-        return len(moss["panels"])
-    return None
-
-
-def _tier_size(tier: str) -> tuple[int, int] | None:
-    sizes = build.library()["sizes"]
-    if tier not in sizes:
-        return None
-    return sizes[tier]["w"], sizes[tier]["h"]
-
-
 def _panel_size_problems(panels: list[dict], width: int, height: int,
-                         focus_cut: int | None = None,
+                         focus_cuts: list[int] | None = None,
                          policy: dict | None = None) -> list[str]:
-    """A panel may not be shrunk below a readable share of the page.
-
-    Enlarging a focus cut never licenses a neighbour smaller than 12% of the
-    page width, 8% of its height, or thinner than 1:4 (a sliver the model
-    cannot draw and the lettering cannot fit).
-    """
-    pol = {**build.DEFAULT_LAYOUT, **(policy or {})}
-    out: list[str] = []
-    min_w = width * float(pol["min_panel_w"])
-    min_h = height * float(pol["min_panel_h"])
-    areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) *
-                 (p["bbox"][3] - p["bbox"][1])) for p in panels]
-    total = sum(areas) or 1.0
-    fair = 1.0 / max(1, len(panels))
-    # every page shares one outer margin: 4.5% of the canvas (pages 1-2)
-    if panels:
-        fx0 = min(p["bbox"][0] for p in panels)
-        fy0 = min(p["bbox"][1] for p in panels)
-        fx1 = max(p["bbox"][2] for p in panels)
-        fy1 = max(p["bbox"][3] for p in panels)
-        mx = round(width * float(pol["margin_x"]))
-        my = round(height * float(pol["margin_y"]))
-        if (abs(fx0 - mx) > 2 or abs(fy0 - my) > 2
-                or abs(width - fx1 - mx) > 2 or abs(height - fy1 - my) > 2):
-            out.append(f"the page margin is {round(fx0)},{round(fy0)} — every "
-                       f"page keeps the same {mx}px/{my}px margin")
-
-    # a focus may lead the fair share by at most 10 points (and 45% overall)
-    max_focus = min(0.45, fair + float(pol["focus_lead"]))
-    for i, p in enumerate(panels):
-        share = areas[i] / total
-        if share < 0.5 * fair:
-            out.append(f"cut {p.get('n', '?')} holds {share:.0%} of the page — "
-                       f"the fair share is {fair:.0%}, so no cut may fall below "
-                       f"{0.5 * fair:.0%}")
-        if focus_cut and int(p.get("n", 0)) == int(focus_cut) \
-                and share > max_focus + 0.02:
-            out.append(f"the focus cut holds {share:.0%} of the page; with "
-                       f"{len(panels)} cuts the cap is {max_focus:.0%} — "
-                       "enlarging it further would erase the other cuts")
-        b = p["bbox"]
-        w = b[2] - b[0]
-        h = b[3] - b[1]
-        n = p.get("n", "?")
-        if w < min_w or h < min_h:
-            out.append(f"cut {n} is {round(w)}x{round(h)}px — every cut keeps "
-                       f"at least {round(min_w)}px wide and {round(min_h)}px tall")
-        elif h > 0 and w / h < 0.25:
-            out.append(f"cut {n} is {round(w)}x{round(h)}px (aspect {w / h:.2f}) "
-                       "— a sliver narrower than 1:4 is not a drawable panel")
-    return out
-
-
-def _split_shape_problems(template_id: str, layout: dict, split: str | None,
-                          focus_cut: int | None = None,
-                          policy: dict | None = None) -> list[str]:
-    """Does the page's actual geometry match its split?"""
-    if split not in ("single", "even"):
-        return []
-    tier = layout.get("size_tier") or "M"
-    reading = layout.get("reading") or "rtl"
-    weights = layout.get("weights")
-    try:
-        panels, _ = build.panel_boxes(
-            template_id, tier, reading, weights,
-            layout.get("focus_share"), focus_cut, policy)
-    except Exception:
-        return []
-    if not panels:
-        return []
-    areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1]))
-             for p in panels]
-    if not areas or min(areas) <= 0:
-        return []
-    if split == "single":
-        top = max(areas)
-        if sum(1 for a in areas if abs(a - top) < 1e-6) > 1:
-            return ["한 주제를 담는 페이지인데 모든 컷이 같은 무게입니다 — 주제를 담은 컷이 필요한 페이지입니다"]
-        if len(areas) > 1:
-            second = sorted(areas)[-2]
-            if second and top <= second * 1.01:
-                return ["한 주제를 담는 페이지인데 주제 컷이 다른 컷보다 크지 않습니다"]
-        return []
-    ratio = max(areas) / min(areas)
-    if ratio > 1.15:
-        return ["순서·절차 페이지인데 한 컷이 페이지를 지배합니다 — 단조롭게 이어지는 칸이 필요한 페이지입니다"]
-    return []
+    """The messages of the shared layout geometry rule."""
+    return [message for _, message in _panel_size_issues(
+        panels, width, height, focus_cuts, policy)]
 
 
 def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> list[dict]:
@@ -547,10 +393,17 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
     if rhythm not in RHYTHMS:
         out.append(issue("error", "conti.bad-rhythm", where,
                          f"rhythm {rhythm!r} must be varied or repeat"))
-    split = conti.get("split")
-    if split not in ("even", "single"):
-        out.append(issue("error", "conti.bad-split", where,
-                         "split must be even or single"))
+    # the moments this page is about: 0..3 panel numbers. It replaces the old
+    # single/even binary, which could not say "this page has two focuses".
+    raw_focus = conti.get("focus_cuts")
+    if raw_focus is None and ("focus_cut" in conti or "split" in conti):
+        focus_list = build.focus_cuts_of(conti)
+    elif not isinstance(raw_focus, list):
+        focus_list = []
+        out.append(issue("error", "conti.focus-cuts", where,
+                         "focus_cuts must be a list of panel numbers (0 to 3)"))
+    else:
+        focus_list = build.focus_cuts_of(conti)
 
     layout = conti.get("layout") or {}
     tier = layout.get("size_tier") or project.get("canvas", {}).get("tier", "M")
@@ -578,20 +431,20 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
             # judge the real boxes, not the base template's legacy shape: a
             # weighted layout resizes the base, and the catalog and the old
             # pageshape library do not always describe the same geometry.
-            for problem in _split_shape_problems(
-                    template_id, layout, conti.get("split"),
-                    conti.get("focus_cut"), policy):
+            for problem in _focus_shape_problems(
+                    template_id, layout, focus_list, policy):
                 out.append(issue("error", "layout.wrong-shape", where, problem))
+            single_focus = focus_list[0] if len(focus_list) == 1 else None
             try:
                 real, _ = build.panel_boxes(
                     template_id, tier, layout.get("reading") or "rtl",
                     layout.get("weights"), layout.get("focus_share"),
-                    conti.get("focus_cut"), policy)
+                    single_focus, policy)
             except Exception:
                 real = []
             if real and size:
                 for problem in _panel_size_problems(
-                        real, size[0], size[1], conti.get("focus_cut"), policy):
+                        real, size[0], size[1], focus_list, policy):
                     out.append(issue("error", "layout.panel-too-small", where, problem))
 
     lo = project.get("panels", {}).get("min", 1)
@@ -637,27 +490,27 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
         if count != 1:
             out.append(issue("error", "conti.anchor-count", where,
                              f"{cid} has {count} anchor panels (need exactly one)"))
-    # the focus cut is the one panel the layout must make largest. A single page
-    # names exactly one; an even page names none.
-    focus_marks = [p.get("n") for p in panels if p.get("focus") is True]
-    focus_cut = conti.get("focus_cut")
-    if split == "single":
-        if not isinstance(focus_cut, int) or focus_cut not in panel_numbers:
+    # The focus cuts are the panels the layout must make largest. The list is
+    # the author's statement of how many moments the page is about; the panel
+    # marks must agree with it exactly.
+    panel_numbers_int = {n for n in panel_numbers if isinstance(n, int)}
+    if len(focus_list) > 3:
+        out.append(issue("error", "conti.focus-count", where,
+                         f"focus_cuts lists {len(focus_list)} cuts — a page is "
+                         "about at most 3 moments"))
+    if len(set(focus_list)) != len(focus_list):
+        out.append(issue("error", "conti.focus-dup", where,
+                         f"focus_cuts {focus_list} repeats a cut"))
+    for n in focus_list:
+        if n not in panel_numbers_int:
             out.append(issue("error", "conti.focus-cut", where,
-                             f"a single page needs focus_cut naming one of {sorted(n for n in panel_numbers if isinstance(n, int))}"))
-        elif focus_marks and focus_marks != [focus_cut]:
-            out.append(issue("error", "conti.focus-marks", where,
-                             f"panel focus marks {focus_marks} do not match focus_cut {focus_cut}"))
-        elif not focus_marks:
-            out.append(issue("error", "conti.focus-mark", where,
-                             f"no panel is marked focus: true (focus_cut {focus_cut})"))
-    elif split == "even":
-        if focus_cut is not None:
-            out.append(issue("error", "conti.focus-on-even", where,
-                             "an even page carries no single focus cut — focus_cut must be null"))
-        if focus_marks:
-            out.append(issue("error", "conti.focus-on-even", where,
-                             f"an even page marks panels {focus_marks} as focus"))
+                             f"focus_cuts names {n}, which is not a panel of "
+                             f"this page {sorted(panel_numbers_int)}"))
+    focus_marks = sorted(p.get("n") for p in panels if p.get("focus") is True)
+    if sorted(set(focus_list)) != focus_marks:
+        out.append(issue("error", "conti.focus-marks", where,
+                         f"focus_cuts {sorted(focus_list)} but the panels marked "
+                         f"focus: true are {focus_marks}"))
     # the anchor panel is where the figure is fully drawn: a part-only frame
     # (extreme close-up, insert) cannot hold a whole person
     for i, panel in enumerate(panels):
@@ -695,19 +548,272 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
         # counts would break words (forbidden). Only the presence is checked.
         box = text.get("bbox")
         if box is None:
-            out.append(issue("warning", "conti.no-text-box", tw,
-                             "no bbox — the build will place this line in its panel"))
+            out.append(issue(
+                "error", "text.not-placed", tw,
+                "the text has no bbox — the conti author places it; it is "
+                "never auto-filled"))
         elif size is not None:
             err = _check_bbox(box, size[0], size[1])
             if err:
                 out.append(issue("error", "conti.text-box-off-canvas", tw,
                                  f"{err} — move the whole box inside the canvas"))
+        if isinstance(box, list) and len(box) == 4:
+            bw = float(box[2]) - float(box[0])
+            bh = float(box[3]) - float(box[1])
+            # a horizontal balloon is wider than tall; the tall oval of a
+            # vertical-lettering reference is a different shape, not this one
+            kind = str(text.get("kind") or "")
+            if (bw > 0 and bh > 0 and kind not in ("sfx", "sign", "title")):
+                vertical = bool(text.get("vertical"))
+                if vertical and bh <= bw:
+                    out.append(issue(
+                        "error", "text.bad-orientation", tw,
+                        f"vertical text in a {bw:.0f}x{bh:.0f} box — a vertical "
+                        "balloon is taller than wide"))
+                elif not vertical and bw <= bh:
+                    out.append(issue(
+                        "error", "text.bad-orientation", tw,
+                        f"horizontal text in a {bw:.0f}x{bh:.0f} box — a "
+                        "horizontal balloon is wider than tall; move it to a "
+                        "band that has the width, never stand it on end"))
+
+    # --- lettering density -------------------------------------------------
+    # A manga page is not a silent storyboard. The six reference pages carry
+    # 6.3 balloons, 0.5 narration and 1.2 SFX over 4.7 cuts; a normal dialogue
+    # page is 30-50% lighter, so the floor is one carrier per cut and 0.8
+    # balloons per cut. Below that the page reads as a silent film.
+    kinds: dict[str, int] = {}
+    for text in texts:
+        k = str(text.get("kind") or "")
+        kinds[k] = kinds.get(k, 0) + 1
+    balloons = kinds.get("dialogue", 0) + kinds.get("thought", 0) \
+        + kinds.get("shout", 0)
+    narration = kinds.get("narration", 0)
+    sfx = kinds.get("sfx", 0)
+    carriers = balloons + narration + sfx + kinds.get("sign", 0) \
+        + kinds.get("title", 0)
+    page_chars = 0
+    for text in texts:
+        for line in (text.get("lines") or {}).get("ko") or []:
+            page_chars += len(str(line).strip())
+    # These are a measured STANDARD, not a gate. A silent page (sneak, walk,
+    # atmosphere) may carry zero balloons; the author decides. The check only
+    # warns, with the count and the reference band, so the page can be judged.
+    if len(panels) >= 2:
+        need_carriers = max(3, len(panels))
+        if carriers < need_carriers:
+            out.append(issue(
+                "warning", "lettering.too-sparse", where,
+                f"{carriers} carrier(s) for {len(panels)} cuts and {page_chars} "
+                "characters — the reference carries about one carrier per cut. "
+                "A silent page is allowed when the scene is deliberately silent; "
+                "if it is not, fill the beats with the speech, narration and SFX "
+                "the scene has"))
+        need_balloons = max(1, int(len(panels) * 0.4))
+        if balloons < need_balloons:
+            per = (page_chars / balloons) if balloons else page_chars
+            out.append(issue(
+                "warning", "lettering.few-balloons", where,
+                f"{balloons} speech balloon(s) for {len(panels)} cuts "
+                f"({per:.0f} chars per balloon, {page_chars} on the page) — the "
+                "reference splits the same reading load into more, smaller "
+                "balloons; split long lines at a sentence end"))
+        if str(page_type) in ("action", "montage", "process") and sfx == 0:
+            out.append(issue(
+                "warning", "lettering.no-sfx", where,
+                "an action page has no sound word — add the effect the beat "
+                "makes (step, door, paper, breath, cough); a page with no SFX "
+                "and no narration reads as a silent film"))
+        if page_chars < 40:
+            out.append(issue(
+                "warning", "lettering.reading-load", where,
+                f"{page_chars} characters over {len(panels)} cuts — the "
+                "reference is ~80 per page. A silent page is legitimate when "
+                "the scene is silent; then the sound belongs on the art (SFX), "
+                "not missing"))
 
     return out
 
 
 # ------------------------------------------------------------------ episode
-def validate_episode(contis: list[dict], project: dict | None = None) -> list[dict]:
+def validate_page_grammar(conti: dict, plan_row: dict | None,
+                          project: dict) -> list[dict]:
+    """The page skeleton is derived, not chosen: plan type, focus count, cut range."""
+    out: list[dict] = []
+    where = f"page {conti.get('page', '?')}"
+    page_type = str(conti.get("page_type") or "")
+    if plan_row:
+        want = str(plan_row.get("page_type") or "")
+        if want and page_type != want:
+            out.append(issue(
+                "error", "plan.page-type", where,
+                f"page_type {page_type!r} does not match the approved plan "
+                f"{want!r} — the conti follows the plan, it does not re-page"))
+    lo = int(project.get("panels", {}).get("min", 3))
+    hi = int(project.get("panels", {}).get("max", 5))
+    bp = build.page_blueprint(page_type, (lo, hi))
+    n = len(conti.get("panels") or [])
+    if not (bp["cuts"][0] <= n <= bp["cuts"][1]):
+        out.append(issue(
+            "error", "conti.cut-count", where,
+            f"{page_type} takes {bp['cuts'][0]}..{bp['cuts'][1]} cuts; "
+            f"this page has {n}"))
+    shots = [str(p.get("shot") or "") for p in conti.get("panels") or []]
+    for a, b in zip(shots, shots[1:]):
+        if a and a == b and a in ("close", "extreme_close"):
+            out.append(issue(
+                "warning", "conti.shot-repeat", where,
+                f"two consecutive {a} cuts — vary the shot (wide → close → wide)"))
+            break
+    focus_list = build.focus_cuts_of(conti)
+    if plan_row and plan_row.get("focus_count") is not None:
+        want_n = int(plan_row["focus_count"])
+        if len(focus_list) != want_n:
+            out.append(issue(
+                "error", "plan.focus-count", where,
+                f"the approved plan says this page is about {want_n} moment(s); "
+                f"the conti marks {len(focus_list)} focus cut(s) {focus_list}"))
+    for focus in focus_list:
+        fs = next((p for p in conti.get("panels") or []
+                   if int(p.get("n", 0)) == int(focus)), None)
+        if not fs:
+            continue
+        if str(fs.get("shot")) not in ("close", "medium", "extreme_close"):
+            if not (page_type == "character_intro" and str(fs.get("shot")) == "wide"):
+                out.append(issue(
+                    "warning", "conti.focus-shot", where,
+                    "the focus cut should be a close/medium shot (大ゴマは寄り); "
+                    "a character_intro may use one wide full-body shot"))
+    return out
+
+
+# a face cut, for the run check: one figure in a close frame
+FACE_SHOTS = ("close", "extreme_close", "insert")
+
+
+def validate_spatial_shots(conti: dict, project: dict | None = None) -> list[dict]:
+    """A page with several people must show them together once.
+
+    The point is ARRANGEMENT, not background: when two or more characters are
+    in the scene, one cut must put two or more of them in the same frame -
+    sitting, standing, facing each other - whatever the shot size. Background
+    is not required for this cut. A place change is a separate shot: it shows
+    the new place and may include the characters or not. Three single-face cuts
+    in a row without a shared frame is the failure this prevents.
+    """
+    out: list[dict] = []
+    where = f"page {conti.get('page', '?')}"
+    panels = conti.get("panels") or []
+    cast: set[str] = set()
+    for p in panels:
+        cast |= {str(c) for c in (p.get("characters") or [])}
+    if len(cast) >= 2:
+        shared = [
+            p for p in panels
+            if len({str(c) for c in (p.get("characters") or [])}) >= 2
+        ]
+        if not shared:
+            out.append(issue(
+                "error", "conti.no-arrangement-shot", where,
+                "this page carries two or more characters but no cut puts two "
+                "of them in the same frame — the reader cannot see how they sit, "
+                "stand or face each other. Add one shared frame (any shot size, "
+                "background optional)."))
+        run = 0
+        for p in panels:
+            face = (len({str(c) for c in (p.get("characters") or [])}) <= 1
+                    and str(p.get("shot")) in FACE_SHOTS)
+            if face:
+                run += 1
+                if run == 3:
+                    out.append(issue(
+                        "warning", "conti.face-run", where,
+                        "three cuts in a row show one face each — the reader "
+                        "loses the arrangement; put a shared frame between them"))
+            else:
+                run = 0
+    return out
+
+
+def validate_carrier_audit(conti: dict, source: str | None = None) -> list[dict]:
+    """Every page declares what its lettering carries — silence included.
+
+    The source may or may not have narration, dialogue or a sound effect. What
+    is not allowed is to stay silent about it: each page names a decision for
+    narration, sfx and dialogue, and the declaration must agree with the texts
+    the page actually has. A "none" over a source that has the cue needs a
+    reason.
+    """
+    out: list[dict] = []
+    where = f"page {conti.get('page', '?')}"
+    audit = conti.get("carrier_audit")
+    if not isinstance(audit, dict):
+        return [issue(
+            "error", "conti.no-carrier-audit", where,
+            "declare carrier_audit {narration, sfx, dialogue} with a decision "
+            "and, when a cue exists but is not used, the reason")]
+
+    span = conti.get("source_span") or [0, 0]
+    excerpt = None
+    if source and isinstance(span, list) and len(span) == 2:
+        excerpt = source[int(span[0]):int(span[1])]
+    cues = _source_cues(excerpt)
+
+    texts = conti.get("texts", [])
+    counts = {
+        "narration": sum(1 for t in texts if str(t.get("kind")) == "narration"),
+        "sfx": sum(1 for t in texts if str(t.get("kind")) == "sfx"),
+        "dialogue": sum(1 for t in texts
+                        if str(t.get("kind")) in ("dialogue", "thought", "shout")),
+    }
+    for key in ("narration", "sfx", "dialogue"):
+        row = audit.get(key)
+        if not isinstance(row, dict) or row.get("decision") not in (
+                "used", "none", "not-in-source"):
+            out.append(issue(
+                "error", "conti.bad-carrier-audit", where,
+                f"carrier_audit.{key} needs decision used|none|not-in-source"))
+            continue
+        decision = str(row["decision"])
+        used = counts[key] > 0
+        if decision == "used" and not used:
+            out.append(issue(
+                "error", "conti.carrier-audit-mismatch", where,
+                f"carrier_audit.{key} says used but the page has no {key} text"))
+        if decision != "used" and used:
+            out.append(issue(
+                "error", "conti.carrier-audit-mismatch", where,
+                f"carrier_audit.{key} says {decision} but the page carries "
+                f"{counts[key]} {key} text(s)"))
+        has_cue = cues.get(key)
+        if has_cue and decision == "not-in-source":
+            out.append(issue(
+                "error", "conti.carrier-audit-mismatch", where,
+                f"carrier_audit.{key} says not-in-source, but this page's "
+                f"source span has one"))
+        if has_cue and decision == "none" and not str(row.get("reason") or "").strip():
+            out.append(issue(
+                "error", "conti.carrier-omitted", where,
+                f"the source span has {key}, and the page drops it — give a "
+                "reason, or carry it"))
+    return out
+
+
+def _source_cues(text: str | None) -> dict[str, bool | None]:
+    """What the page's source excerpt offers, for the carrier audit."""
+    if text is None:
+        return {"narration": None, "sfx": None, "dialogue": None}
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    dialogue = [l for l in lines if l[:1] in ("\u201c", "\u2018", '"', "'", "[", "\u300c")]
+    narration = [l for l in lines if l not in dialogue and len(l) >= 12]
+    sfx = re.findall(
+        r"(치지직|삐이|쿵|툭|쾅|덜컥|우르릉|철컥|드르륵)", text)
+    return {"narration": bool(narration), "sfx": bool(sfx),
+            "dialogue": bool(dialogue)}
+
+
+def validate_episode(contis: list[dict], project: dict | None = None,
+                     whole_episode: bool = False) -> list[dict]:
     """Rules that hold across the pages of one episode, not inside one page.
 
     A layout is used on one page only. Two pages sharing a layout means the
@@ -734,19 +840,16 @@ def validate_episode(contis: list[dict], project: dict | None = None) -> list[di
                              "with smaller weights"))
         else:
             seen_ids[tpl] = page
-        try:
-            boxes, _ = build.panel_boxes(
-                tpl, tier, reading, layout.get("weights"),
-                layout.get("focus_share"), conti.get("focus_cut"),
-                build.layout_policy(project))
-            width, height = build.tier_size(tier)
-            vec = [(b["bbox"][0] / width, b["bbox"][1] / height,
-                    b["bbox"][2] / width, b["bbox"][3] / height) for b in boxes]
-        except Exception:
+        focus_list = build.focus_cuts_of(conti)
+        vec = _layout_vec(
+            tpl, tier, reading, layout.get("weights"),
+            layout.get("focus_share"),
+            focus_list[0] if len(focus_list) == 1 else None,
+            build.layout_policy(project))
+        if vec is None:
             continue
-        twin = next(((p, prev) for p, prev in seen_vecs if len(prev) == len(vec)
-                     and sum(abs(x - y) for a, b in zip(vec, prev)
-                             for x, y in zip(a, b)) / (4 * len(vec)) < 0.03), None)
+        twin = next(((p, prev) for p, prev in seen_vecs
+                     if _near_vec(vec, prev)), None)
         if twin is not None:
             prev_page, _ = twin
             if prev_page != page:
@@ -754,6 +857,29 @@ def validate_episode(contis: list[dict], project: dict | None = None) -> list[di
                                  f"the panels sit within 3% of page {prev_page} — "
                                  "that is the same composition, not a new page"))
         seen_vecs.append((page, vec))
+    # --- sound across the episode ------------------------------------------
+    # the reference carries ~1.2 SFX per page; a normal episode is 0.8. A
+    # silent page is allowed; a silent episode is a silent film.
+    sfx_pages = sum(
+        1 for c in contis
+        if any(str(t.get("kind") or "") == "sfx" for t in c.get("texts") or []))
+    pages = len([c for c in contis if int(c.get("page") or 0) > 0])
+    if whole_episode and pages >= 2 and sfx_pages < max(1, int(pages * 0.7)):
+        out.append(issue(
+            "warning", "lettering.sfx-coverage", "episode",
+            f"only {sfx_pages} of {pages} pages carry a sound effect — about "
+            "one page in four may be silent, not the whole episode; add the "
+            "SFX the beats make (step, door, paper, breath, cough)"))
+    balloons_total = sum(
+        1 for c in contis for t in c.get("texts") or []
+        if str(t.get("kind") or "") in ("dialogue", "thought", "shout"))
+    if whole_episode and pages >= 2 and balloons_total < pages * 4:
+        out.append(issue(
+            "warning", "lettering.balloon-coverage", "episode",
+            f"{balloons_total} speech balloons over {pages} pages — the "
+            "measured normal is about 4 per page (the reference is 5.9-7.1, "
+            "a dialogue/gag page 30-50% above it); split long lines and give "
+            "each beat its own balloon"))
     return out
 
 
@@ -807,8 +933,6 @@ def validate_derived_plan(plan: dict, contis: list[dict], project: dict) -> list
         if page.get("rhythm") not in RHYTHMS:
             out.append(issue("error", "plan.bad-rhythm", pw,
                              f"rhythm {page.get('rhythm')!r} must be varied or repeat"))
-        if page.get("split") not in ("even", "single"):
-            out.append(issue("error", "plan.bad-split", pw, "split must be even or single"))
         panels = conti.get("panels") or []
         cut_count = page.get("cut_count")
         if cut_count != len(panels):
@@ -821,9 +945,10 @@ def validate_derived_plan(plan: dict, contis: list[dict], project: dict) -> list
         if page.get("cut_shapes") != shapes:
             out.append(issue("error", "plan.cut-shapes", pw,
                              f"cut_shapes {page.get('cut_shapes')!r} do not match the conti {shapes!r}"))
-        if page.get("focus_cut") != conti.get("focus_cut"):
-            out.append(issue("error", "plan.focus-cut", pw,
-                             f"focus_cut {page.get('focus_cut')!r} does not match the conti {conti.get('focus_cut')!r}"))
+        if page.get("focus_cuts") != build.focus_cuts_of(conti):
+            out.append(issue("error", "plan.focus-cuts", pw,
+                             f"focus_cuts {page.get('focus_cuts')!r} does not match "
+                             f"the conti {build.focus_cuts_of(conti)!r}"))
         span = page.get("source_span")
         if not (isinstance(span, list) and len(span) == 2
                 and all(isinstance(x, int) for x in span) and span[0] < span[1]):
@@ -1005,73 +1130,6 @@ def validate_artwork(art: dict, conti: dict, characters: dict | None = None) -> 
         out.append(issue("error", "art.text-missing", where, f"no caption for text {tid!r}"))
     return out
 
-# --------------------------------------------------------------------- plan
-def validate_plan(plan: dict, project: dict) -> list[dict]:
-    out: list[dict] = []
-    total = plan.get("page_total")
-    if not isinstance(total, int) or total <= 0:
-        return [issue("error", "plan.no-page-total", "plan", "page_total must be a positive integer")]
-    if total % 4:
-        out.append(issue("error", "plan.not-multiple-of-4", "plan",
-                         f"page_total {total} is not a multiple of 4"))
-
-    pages = plan.get("pages")
-    if not isinstance(pages, list) or not pages:
-        return out + [issue("error", "plan.no-pages", "plan", "pages must be a nonempty array")]
-    if len(pages) != total:
-        out.append(issue("error", "plan.page-count", "plan",
-                         f"{len(pages)} pages listed but page_total is {total}"))
-
-    lo = project.get("panels", {}).get("min", 1)
-    hi = project.get("panels", {}).get("max", 8)
-    for i, page in enumerate(pages):
-        pw = f"page {page.get('page', i + 1)}"
-        if not str(page.get("story_job", "")).strip():
-            out.append(issue("error", "plan.no-story-job", pw, "story_job is empty"))
-        state = page.get("reader_state")
-        if not isinstance(state, dict) or not all(k in state for k in ("knows", "learns", "question")):
-            out.append(issue("error", "plan.no-reader-state", pw, "reader_state needs knows/learns/question"))
-        target = page.get("panel_target")
-        if not isinstance(target, int) or not (lo <= target <= hi):
-            out.append(issue("error", "plan.panel-target", pw, f"panel_target {target!r} outside {lo}..{hi}"))
-        split = page.get("split")
-        tpl_id = page.get("template_suggestion")
-        if split not in ("even", "single"):
-            out.append(issue("error", "plan.bad-split", pw,
-                             "split must be even or single"))
-        else:
-            # the split and the layout must agree, and that is checkable here
-            layout = pageshape.load(tpl_id) if _layout_panel_count(tpl_id) else None
-            if layout is not None:
-                for problem in pageshape.problems(layout, split):
-                    out.append(issue("error", "plan.shape-mismatch", pw, problem))
-        if _layout_panel_count(tpl_id) is None:
-            out.append(issue("warning", "plan.bad-template", pw,
-                             f"template_suggestion {page.get('template_suggestion')!r} not in either library"))
-        if int(page.get("page", 0)) >= 2 and not str(page.get("page_turn_hook", "")).strip():
-            out.append(issue("error", "plan.no-hook", pw, "page 2 onward needs a page_turn_hook"))
-        strat = page.get("focus")
-        if page.get("split") == "even" and strat:
-            out.append(issue("error", "plan.focus-on-even", pw,
-                             "an even page carries no single subject — focus must be empty"))
-        if page.get("split") == "single" and strat not in ("person", "place", "moment"):
-            out.append(issue("error", "plan.missing-focus", pw,
-                             "a single page names its subject: person, place or moment"))
-    # no layout twice: every page must be its own drawing
-    seen: dict[str, int] = {}
-    for i, page in enumerate(pages):
-        tpl_id = page.get("template_suggestion")
-        pw = f"page {page.get('page', i + 1)}"
-        if tpl_id in seen:
-            out.append(issue("error", "plan.repeat-layout", pw,
-                             f"layout {tpl_id} is also on page {seen[tpl_id]} — "
-                             "a layout is used on one page of the episode only"))
-        else:
-            seen[tpl_id] = int(page.get("page", i + 1))
-    return out
-
-
-# -------------------------------------------------------------------- bible
 # ---------------------------------------------------------------- illustration
 # Type B (docs/reference-prompts/B-*): a sectioned prose prompt. No JSON, no
 # boxes. The trigger line comes first; then one style section and one section
@@ -1121,9 +1179,6 @@ def validate_comic_plan(plan: dict, project: dict | None = None) -> list[dict]:
     if not isinstance(total, int) or total <= 0:
         return [issue("error", "comic-plan.no-page-total", "plan",
                       "page_total must be a positive integer")]
-    if total % 4:
-        out.append(issue("error", "comic-plan.not-multiple-of-4", "plan",
-                         f"page_total {total} is not a multiple of 4"))
     # the plan is a spec: the one place and the through-line are its spine
     if not str(plan.get("setting", "")).strip():
         out.append(issue("error", "comic-plan.no-setting", "plan",

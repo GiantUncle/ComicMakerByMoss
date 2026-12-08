@@ -25,6 +25,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import events, history, pageshape, projects, skills
+from ..validation import layout as vlayout
+from ..validation import composition as vcomposition
+from ..validation.lettering import over_heads as lettering_over_heads
 from . import build, registry, validate
 from .registry import Stage
 
@@ -655,8 +658,7 @@ def _run_page_plan(root: Path, stage: Stage, ep: str, caller, dry, feedback, pag
             "source_span": c.get("source_span"),
             "reader_state": c.get("reader_state"),
             "page_turn_hook": c.get("page_turn_hook", ""),
-            "split": c.get("split"),
-            "focus_cut": c.get("focus_cut"),
+            "focus_cuts": build.focus_cuts_of(c),
             "cut_count": len(panels),
             "cut_shapes": [p.get("shape") or "any" for p in panels],
             "rhythm": c.get("rhythm", "varied"),
@@ -722,12 +724,14 @@ def _merge_pages(existing: list[dict], incoming: list[dict]) -> list[dict]:
 
 
 # ============================================================ stage 5 conti
-def _conti_check(project: dict):
+def _conti_check(project: dict, source: str = ""):
     def check(data: dict) -> list[dict]:
         contis = data.get("pages") or (data if isinstance(data, list) else [])
         out: list[dict] = []
         for conti in contis:
             out += validate.validate_conti(conti, project, require_layout=False)
+            out += validate.validate_spatial_shots(conti, project)
+            out += validate.validate_carrier_audit(conti, source)
         if not contis:
             out.append(validate.issue("error", "conti.none", "reply", "no pages in the reply"))
         return out
@@ -745,7 +749,8 @@ def _merge_cuts(existing: dict, incoming: dict, panel_numbers: set[int]) -> dict
     keep = [t for t in merged.get("texts", []) if t.get("panel_ref") not in panel_numbers]
     add = [t for t in incoming.get("texts", []) if t.get("panel_ref") in panel_numbers]
     merged["texts"] = keep + add
-    for key in ("style", "story_job", "page_turn_hook", "cast_index", "validation"):
+    for key in ("style", "story_job", "page_turn_hook", "focus_cuts", "carrier_audit",
+                "cast_index", "validation"):
         if key in incoming:
             merged[key] = incoming[key]
     return merged
@@ -791,12 +796,15 @@ def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller,
         contis = data.get("pages") or (data if isinstance(data, list) else [])
         out: list[dict] = []
         seen = 0
+        source = _read_text(root / "episodes" / ep / "source" / "novel.txt")
         for conti in contis:
             n = int(conti.get("page", 0))
             if n in existing:
                 seen += 1
-                out += validate.validate_conti(_merge_cuts(existing[n], conti, by_page[n]),
-                                               project, require_layout=False)
+                merged = _merge_cuts(existing[n], conti, by_page[n])
+                out += validate.validate_conti(merged, project, require_layout=False)
+                out += validate.validate_spatial_shots(merged, project)
+                out += validate.validate_carrier_audit(merged, source)
         if seen == 0:
             out.append(validate.issue("error", "conti.none", "reply", "no pages in the reply"))
         return out
@@ -834,6 +842,50 @@ _PAGE_TYPE_BRIEF = (
 )
 
 
+def _page_plan_block(root: Path, ep: str, pages: list[int], project: dict) -> str:
+    """The approved breakdown + the derived blueprint for this block.
+
+    page_type comes from the plan; the number of focus cuts comes from the
+    plan's `focus_count` (the moments the page is about). Neither is chosen by
+    the author. The page grammar only supplies the cut range, shots and texts.
+    """
+    data = _read_json(root / "episodes" / ep / "source" / "assessment.json", {})
+    rows = {int(r.get("page")): r
+            for r in (data.get("page_breakdown") or []) if r.get("page")}
+    if not rows:
+        return ""
+    lo = int(project.get("panels", {}).get("min", 3))
+    hi = int(project.get("panels", {}).get("max", 5))
+    out = ["# Approved page plan — page_type and focus_count are FIXED", ""]
+    for p in pages:
+        row = rows.get(p)
+        if not row:
+            continue
+        bp = build.page_blueprint(str(row.get("page_type") or ""), (lo, hi))
+        fc = row.get("focus_count")
+        out.append(f"page {p} | {bp['page_type']} | {row.get('beat', '')}")
+        focus_txt = (f"{fc} (from the beat)" if fc is not None
+                     else "count from the beat")
+        share = ""
+        if fc == 1 and bp["focus_share"]:
+            share = " | its share: " + ", ".join(
+                f"{n} cuts {round(v[0] * 100)}-{round(v[1] * 100)}%"
+                for n, v in bp["focus_share"].items())
+        elif isinstance(fc, int) and fc >= 2:
+            share = " | the named cuts are the largest and within 10% of each other"
+        out.append(
+            f"  -> focus cuts: {focus_txt} | cuts {bp['cuts'][0]}..{bp['cuts'][1]} | "
+            f"what to focus: {bp['focus_hint'] or 'the page beat'} | "
+            f"shots: {' > '.join(bp['shots'])} | texts <= {bp['texts']}{share}")
+    out.append("")
+    out.append("Follow the plan: page_type is fixed; focus_count is the number of "
+               "moments the page is about (0, 1, 2, rarely 3) — list exactly that "
+               "many cuts in focus_cuts and mark exactly those panels. Cut 1 "
+               "establishes the place; a focus cut is a close shot; the last cut "
+               "in reading order is the page-turn hook.")
+    return "\n".join(out) + "\n\n"
+
+
 def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
     project = _read_json(root / "project.json")
     tier = project.get("canvas", {}).get("tier", "M")
@@ -853,7 +905,7 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
         page_total = int(target) if target is not None else 12
     except Exception:
         page_total = 12
-    page_total = max(4, min(32, round(page_total / 4) * 4))
+    page_total = max(4, min(32, page_total))
 
     block = _block_from_pages(pages) if pages else block
     wanted = block_pages(page_total, block)
@@ -881,31 +933,37 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
     base = (
         f"# Project\n{_project_brief(project, episode)}\n"
         f"episode_pages (target total): {page_total}\n\n"
-        f"# Canvas: {width} x {height} px — every text bbox stays inside it\n\n"
+        + _page_plan_block(root, ep, selected, project)
+        + f"# Canvas: {width} x {height} px — every text bbox stays inside it\n\n"
         f"# Cast cards (use identifiers, never names unless drawn)\n"
         f"{json.dumps(cast, ensure_ascii=False, indent=2)}\n\n"
         + (f"# Previous contis — keep place, screen side and time consistent\n"
            f"{json.dumps(previous, ensure_ascii=False, indent=2)}\n\n" if previous else "")
         + f"# Source\n{source}\n\n"
-        f"# Task\nSplit the story into {page_total} pages and author ONE 字コンテ per page. "
-        f"Write ONLY pages {selected} (block {block} of {max(1, page_total // 4)}). "
+        f"# Task\nAuthor ONE 字コンテ per page for the approved {page_total}-page plan. "
+        f"Write ONLY pages {selected} (block {block} of {max(1, (page_total + 3) // 4)}). "
+        f"The page types and focus counts in the approved plan are fixed; do not re-paginate. "
         f"Return exactly {{\"pages\": [<conti>...]}} for those pages.\n"
         f"Page {first} begins at source offset {prev_end} and continues from there.\n\n"
         "Each conti is:\n"
-        "{page, spread, split, page_type, rhythm, focus_cut, story_job, source_span [start,end], "
+        "{page, spread, page_type, rhythm, focus_cuts [panel n, ...], story_job, source_span [start,end], "
+        "carrier_audit {narration:{decision, reason}, sfx:{decision, reason}, "
+        "dialogue:{decision, reason}}, "
         "reader_state {knows, learns, question}, page_turn_hook, page_function, style, "
         "layout {size_tier, reading}, cast_index [{label, anchors}], "
         "panels [{n, tier, shot, angle, beat, anchor_of, characters, ref_ids, bg, "
         "eyeline {subject, dir}, transition, shape, focus, object_at, object_scale, intent, "
         "dialogue [ids], sfx [ids], beats [ids|'text']}], "
         "texts [{id, kind, panel_ref, speaker, lines {ko:[..], en:[..], ja:[..]}, "
-        "bubble, tail, bbox [x1,y1,x2,y2], vertical}], validation {passed, issues}}.\n\n"
+        "bubble, bbox [x1,y1,x2,y2], vertical}], validation {passed, issues}}.\n\n"
         "Rules:\n"
-        "- split: `single` when one cut carries the page (focus_cut names it and exactly that "
-        "panel has focus: true); `even` for a true step-by-step/montage page (focus_cut null, "
-        "no focus marks).\n"
-        "- page_type: one of character_intro, dialogue, debate, montage, process, reaction, "
-        "reveal, action, transition. rhythm: varied, or repeat only for process/montage/debate.\n"
+        "- focus_cuts: the plan gives this page's focus_count. List EXACTLY that many "
+        "panel numbers (0 to 3) and mark exactly those panels focus: true. 0 means no "
+        "cut leads and the layout will cut evenly; 1 means one dominant moment; 2 means "
+        "two moments of equal weight (the two largest panels); 3 is rare. The page_type "
+        "does not decide this number — the beat does.\n"
+        "- page_type: take it from the approved plan, verbatim. rhythm: varied, or repeat "
+        "only for process/montage/debate.\n"
         "- shape on every cut: tall | wide | square | close | any. The layout is chosen later "
         "to satisfy these; do NOT name a template, a panel count target or a layout id.\n"
         "- A detail of a character's body or clothing (a hand, shoe, sleeve, watch) "
@@ -918,11 +976,28 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
         "- beats is the reading order inside the cut: a figure id, or 'text' for the next "
         "lettering item. Write it for every cut with two or more entities.\n"
         "- source_span must be contiguous: the next page starts where this one ends.\n"
+        "- carrier_audit: for narration, sfx and dialogue, declare used | none | "
+        "not-in-source. If the page's source span has the cue and you drop it, "
+        "the decision is none WITH a reason (e.g. 'the line is shown by the "
+        "image'). A page that says nothing about its carriers is an error "
+        "(conti.no-carrier-audit).\n"
+        "- A page with two or more characters needs ONE shared frame: two or "
+        "three of them in the same cut, whatever the shot size — sitting, "
+        "standing, facing each other. Background is not required for this cut. "
+        "A place change is a separate shot: it shows the new place and may "
+        "include the characters or not. The shared frame's position is free "
+        "(not only cut 1). Never run three single-face close-ups without it "
+        "(conti.no-arrangement-shot / conti.face-run).\n"
         f"- total panels per page stays inside {project.get('panels', {}).get('min', 1)}.."
         f"{project.get('panels', {}).get('max', 8)}.\n"
         f"{_panel_mix_hint(project, page_total)}\n"
         f"- Every text bbox sits INSIDE the canvas: 0 <= x1 < x2 <= {width} and "
         f"0 <= y1 < y2 <= {height}.\n"
+        "- Every text declares its own bbox, inside its cut, clear of faces and "
+        "bodies, and at most 2.5:1. A missing box is an error, never auto-placed. "
+        "If it does not fit, move the box, split the line at a sentence end, or "
+        "move the line to another cut — never change the page's layout for one "
+        "balloon (a layout is panel geometry, the bbox is the lettering).\n"
         "- Author all three languages in parallel (ko, en, ja).\n"
         f"- Project writing_direction is `{project.get('writing_direction', 'horizontal')}`: "
         "set each text entry's `vertical` to match (horizontal -> false, vertical -> true). "
@@ -934,7 +1009,7 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
     if dry:
         return {"dry": True, "system": system, "user": base}
 
-    data, issues, tries = _ask_until_valid(stage, system, base, caller, _conti_check(project), feedback)
+    data, issues, tries = _ask_until_valid(stage, system, base, caller, _conti_check(project, source), feedback)
     if validate.errors(issues):
         raise StageError(
         "the conti still fails validation after "
@@ -970,38 +1045,44 @@ def _block_from_pages(pages: list[int]) -> int:
 
 
 # =========================================================== stage 7 layout
-def _aspect_ok(shape: str, box: list[float], width: int, height: int) -> bool:
-    """Does a normalized template box give the cut the shape it asked for?"""
-    if shape in ("any", "close", "", None):
-        return True
-    w = max(1e-6, (box[2] - box[0]) * width)
-    h = max(1e-6, (box[3] - box[1]) * height)
-    ratio = w / h
-    if shape == "tall":
-        return ratio <= 1 / 1.2
-    if shape == "wide":
-        return ratio >= 1.2
-    if shape == "square":
-        return 0.9 <= ratio <= 1.1
-    return True
+def _normalize_reading_order(conti: dict, project: dict) -> None:
+    """Make every cut's declared order the order the boxes actually read in.
 
-
-def _template_fits(row: dict, shapes: list[str], width: int, height: int) -> bool:
-    boxes = row.get("bboxes") or []
-    if len(boxes) != len(shapes):
-        return False
-    return all(_aspect_ok(s, b, width, height) for s, b in zip(shapes, boxes))
-
-
-def _focus_weights(n: int, focus_cut: object, split: str | None,
-                   dominant: float = 0.5) -> list[float]:
-    """Weights that make the focus cut clearly dominant (rows: heights)."""
-    if split == "even" or not isinstance(focus_cut, int) or not (1 <= focus_cut <= n):
-        return [round(1.0 / n, 3)] * n
-    w = [round((1.0 - dominant) / max(1, n - 1), 3)] * n
-    w[focus_cut - 1] = dominant
-    total = sum(w) or 1.0
-    return [round(x / total, 3) for x in w]
+    The author's order is a plan; once the boxes exist, the page's reading
+    order is spatial: top to bottom, then right to left (RTL). Writing that
+    back into `dialogue` and `beats` keeps the conti honest and stops the
+    checker from judging a plan against a different placement.
+    """
+    from . import compose
+    reading = (conti.get("layout") or {}).get("reading") or \
+        project.get("reading_direction", "rtl")
+    rtl = reading != "ltr"
+    mapping = build.assign_panels(conti, project)
+    cuts = {int(p.get("n", 0)): p for p in conti.get("panels", [])}
+    by_id = {str(t.get("id")): t for t in conti.get("texts", [])}
+    for n, lp in mapping["assigned"].items():
+        cut = cuts.get(n)
+        if not cut:
+            continue
+        bb = [float(v) for v in (lp.get("content_bbox") or lp.get("bbox"))]
+        heads = {f["id"]: compose.head_box(f)
+                 for f in compose.figure_slots(cut, bb, reading)}
+        items: list[tuple[float, float, str, str]] = []
+        for cid in [str(c) for c in cut.get("characters") or []]:
+            hb = heads.get(cid)
+            if hb:
+                items.append(((hb[1] + hb[3]) / 2, (hb[0] + hb[2]) / 2, "figure", cid))
+        for tid in [str(t) for t in cut.get("dialogue") or []]:
+            b = (by_id.get(tid) or {}).get("bbox")
+            if isinstance(b, list) and len(b) == 4:
+                items.append(((b[1] + b[3]) / 2, (b[0] + b[2]) / 2, "text", tid))
+        if not items:
+            continue
+        items.sort(key=lambda it: (it[0], -it[1] if rtl else it[1]))
+        order = [it[3] if it[2] == "figure" else "text" for it in items]
+        if any(it[2] == "figure" for it in items):
+            cut["beats"] = order
+        cut["dialogue"] = [it[3] for it in items if it[2] == "text"]
 
 
 def _px_aspect_ok(shape: str, box: list[float]) -> bool:
@@ -1019,24 +1100,14 @@ def _px_aspect_ok(shape: str, box: list[float]) -> bool:
     return True
 
 
-def _layout_sig(template_id: str, tier: str, reading: str,
-                weights: list[float] | None,
-                focus_share: float | None = None,
-                focus_n: int | None = None,
-                policy: dict | None = None) -> tuple | None:
-    try:
-        boxes, _ = build.panel_boxes(template_id, tier, reading, weights,
-                                     focus_share, focus_n, policy)
-        areas = [max(0.0, (b["bbox"][2] - b["bbox"][0]) *
-                     (b["bbox"][3] - b["bbox"][1])) for b in boxes]
-        total = sum(areas) or 1.0
-        return tuple(round(a / total, 2) for a in areas)
-    except Exception:
-        return None
+# The renderer-shape vector and its 3% duplicate rule are owned by the
+# validation core; selection uses exactly the checker's definition.
+_layout_vec = vlayout.layout_vec
+_near = vlayout.near
 
 
-def _boxes_fit(panels: list[dict], shapes: list[str], focus_cut: object,
-               split: str | None, width: int, height: int,
+def _boxes_fit(panels: list[dict], shapes: list[str], focus_cuts: list[int],
+               width: int, height: int,
                policy: dict | None = None) -> bool:
     ordered = sorted(panels, key=lambda p: p.get("n", 0))
     if len(ordered) != len(shapes):
@@ -1050,25 +1121,38 @@ def _boxes_fit(panels: list[dict], shapes: list[str], focus_cut: object,
             oy = min(a[3], b[3]) - max(a[1], b[1])
             if ox > 2 and oy > 2:
                 return False
-    if split == "single" and isinstance(focus_cut, int) and 1 <= focus_cut <= len(ordered):
-        areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1]))
-                 for p in ordered]
-        f = areas[focus_cut - 1]
-        rest = [a for i, a in enumerate(areas) if i != focus_cut - 1]
+    areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1]))
+             for p in ordered]
+    total_area = sum(areas) or 1.0
+    fair = 1.0 / len(ordered)
+    if min(areas) / total_area < 0.5 * fair:
+        return False
+    focus = {int(n) for n in focus_cuts}
+    picked = [areas[p.get("n") - 1] for p in ordered if p.get("n") in focus]
+    rest = [areas[p.get("n") - 1] for p in ordered if p.get("n") not in focus]
+    if not focus:
+        # no focus cut: no cut may lead the fair share by more than the focus
+        # allowance (the same cap a declared focus cut obeys)
+        lead = float((policy or build.DEFAULT_LAYOUT)["focus_lead"])
+        return max(areas) / total_area <= fair + lead + 1e-9
+    if len(picked) != len(focus):
+        return False
+    if len(focus) == 1:
+        f = picked[0]
         if f < max(areas) - 1e-6:
             return False
         # the validator wants a visible lead, not a 1px win
         if rest and max(rest) > 0 and f <= max(rest) * 1.01:
             return False
-        total_area = sum(areas) or 1.0
-        fair = 1.0 / len(ordered)
         lead = float((policy or build.DEFAULT_LAYOUT)["focus_lead"])
         cap = min(0.45, fair + lead)
         if (f / total_area) > cap + 0.02:
             return False
-        if min(areas) / total_area < 0.5 * fair:
-            return False
-    return True
+        return True
+    # two or three focus cuts: they are the largest and equal within 10%
+    if rest and min(picked) + 1e-6 < max(rest):
+        return False
+    return max(picked) / max(1e-6, min(picked)) <= 1.1
 
 
 def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
@@ -1079,6 +1163,9 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
     project = _read_json(root / "project.json")
     bible = _read_json(root / "bible" / "characters.json", {"characters": [], "objects": []})
     plan = _read_json(root / "episodes" / ep / "plan" / "page-story-plan.json")
+    assessment = _read_json(root / "episodes" / ep / "source" / "assessment.json", {})
+    plan_rows = {int(r.get("page")): r
+                 for r in (assessment.get("page_breakdown") or []) if r.get("page")}
     page_total = int(plan.get("page_total", len(plan.get("pages", []))))
     block = _block_from_pages(pages) if pages else block
     wanted = list(pages) if pages else block_pages(page_total, block)
@@ -1088,6 +1175,17 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
     width, height = build.tier_size(tier)
     reading = project.get("reading_direction") or project.get("reading") or "rtl"
     policy = build.layout_policy(project)
+    health = build.main_catalog_health()
+    if not health["ok"]:
+        exp5 = health["expected_by_panels"].get(5, 0)
+        got5 = health["main_by_panels"].get(5, 0)
+        raise StageError(
+            f"the main layout catalog is incomplete: {health['main_total']}/"
+            f"{health['expected_total']} main layouts (five-cut {got5}/{exp5}). "
+            "Missing e.g. " + (", ".join(health["missing"][:5]) or "?")
+            + ". Rebuild it with `python tools/build_layout_catalog.py` — "
+            "do NOT change pages to fit a broken catalog."
+        )
 
     pages_dir = root / "episodes" / ep / "pages"
     files: list[str] = []
@@ -1097,7 +1195,33 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
     # so re-running block 2 does not treat a later block's old shape as fixed
     first_wanted = min(wanted) if wanted else 1
     used_ids: set[str] = set()
-    used_sigs: set[tuple] = set()
+    used_vecs: list[tuple] = []
+    index_by_id = {r["id"]: r for r in build.layout_index()}
+    group_pages: dict[str, list[int]] = {}
+    try:
+        plp = json.loads(build._res(
+            "manga-craft/templates/panel-layout-policy.json").read_text(encoding="utf-8"))
+    except Exception:
+        plp = {}
+    three = (plp.get("hardRules") or {}).get("horizontalThree") or {}
+    restrict_group = three.get("restrictionGroup")
+    restrict_gap = int(three.get("minimumInterveningPages", 4))
+    restrict_window = int(three.get("rollingWindowPages", 20))
+    restrict_max = int(three.get("maximumInWindow", 3))
+    restrict_on = bool(three.get("enabled", True))
+
+    def group_allowed(layout_id: str, page: int) -> bool:
+        if not restrict_on or not restrict_group:
+            return True
+        row = index_by_id.get(str(layout_id).split("#")[0]) or {}
+        if row.get("restriction_group") != restrict_group:
+            return True
+        prev = group_pages.get(restrict_group, [])
+        if prev and page - max(prev) - 1 < restrict_gap:
+            return False
+        window = [p for p in prev if page - restrict_window < p <= page]
+        return len(window) < restrict_max
+
     for other in sorted(pages_dir.glob("page-*.conti.json")):
         n = int(other.stem.split("-")[1].split(".")[0])
         if n >= first_wanted:
@@ -1109,14 +1233,19 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
         tpl = (c.get("layout") or {}).get("template_id")
         if tpl:
             used_ids.add(str(tpl).split("#")[0])
-            sig = _layout_sig(
+            row = index_by_id.get(str(tpl).split("#")[0]) or {}
+            if row.get("restriction_group"):
+                group_pages.setdefault(row["restriction_group"], []).append(n)
+            vec = _layout_vec(
                 str(tpl), c.get("layout", {}).get("size_tier") or tier,
                 c.get("layout", {}).get("reading") or reading,
                 c.get("layout", {}).get("weights"),
-                c.get("layout", {}).get("focus_share"), c.get("focus_cut"),
+                c.get("layout", {}).get("focus_share"),
+                (build.focus_cuts_of(c) or [None])[0]
+                if len(build.focus_cuts_of(c)) == 1 else None,
                 policy)
-            if sig:
-                used_sigs.add(sig)
+            if vec:
+                used_vecs.append(vec)
 
     done = 0
     for n in wanted:
@@ -1127,65 +1256,112 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
         panels = conti.get("panels") or []
         if not panels:
             raise StageError(f"page {n} has no cuts")
-        split = conti.get("split")
-        focus_cut = conti.get("focus_cut")
+        focus_list = build.focus_cuts_of(conti)
+        single_focus = focus_list[0] if len(focus_list) == 1 else None
+        page_type = conti.get("page_type")
         shapes = [p.get("shape") or "any" for p in panels]
         layout = conti.setdefault("layout", {})
         template_id = layout.get("template_id")
         if template_id:
-            sig = _layout_sig(
+            vec = _layout_vec(
                 str(template_id), layout.get("size_tier") or tier,
                 layout.get("reading") or reading, layout.get("weights"),
-                layout.get("focus_share"), focus_cut, policy)
+                layout.get("focus_share"), single_focus, policy)
             try:
                 existing_boxes, _ = build.panel_boxes(
                     str(template_id), layout.get("size_tier") or tier,
                     layout.get("reading") or reading, layout.get("weights"),
-                    layout.get("focus_share"), focus_cut, policy)
+                    layout.get("focus_share"), single_focus, policy)
             except Exception:
                 existing_boxes = []
             if not existing_boxes or not _boxes_fit(
-                    existing_boxes, shapes, focus_cut, split, width, height,
+                    existing_boxes, shapes, focus_list, width, height,
                     policy):
-                sig = None
+                vec = None
                 template_id = None
                 layout.pop("template_id", None)
                 layout.pop("weights", None)
                 layout.pop("focus_share", None)
             elif str(template_id).split("#")[0] in used_ids or (
-                    sig is not None and sig in used_sigs):
+                    vec is not None and any(_near(vec, u) for u in used_vecs)):
                 # the same layout or the same composition already exists on
                 # another page: re-pick instead of shipping a duplicate
                 template_id = None
                 layout.pop("template_id", None)
                 layout.pop("weights", None)
                 layout.pop("focus_share", None)
-            elif sig:
-                used_sigs.add(sig)
+            elif not group_allowed(template_id, n):
+                # the kept template would break the restriction window
+                template_id = None
+                layout.pop("template_id", None)
+                layout.pop("weights", None)
+                layout.pop("focus_share", None)
+            elif not focus_list and (
+                    index_by_id.get(str(template_id).split("#")[0]) or {}
+            ).get("orientation") in ("mixed", "columns"):
+                # a page with no focus cut takes horizontal bands
+                template_id = None
+                layout.pop("template_id", None)
+                layout.pop("weights", None)
+                layout.pop("focus_share", None)
+            elif vec:
+                used_vecs.append(vec)
         # an auto-placed box is not a declaration: when the words change, drop it
         # and let the build size the balloon again. A box the author wrote stays.
         for t in conti.get("texts", []):
             if t.get("box_source") == "auto":
+                # an auto box and its ratio are both derived: clear both so the
+                # authoring pass places the words again instead of reusing a
+                # stale pixel box.
                 t.pop("bbox", None)
+                t.pop("bbox_ratio", None)
+                t.pop("font", None)
 
         if not template_id:
-            focus = [int(focus_cut)] if split == "single" and isinstance(focus_cut, int) else []
-            mode = "single" if focus else "equal"
-            cands = build.search_layouts(
-                len(panels), focus, mode=mode,
-                origin="source",
-            )
-            if not cands:
-                cands = build.search_layouts(len(panels), focus, mode=mode)
-            cands = [c for c in cands if c["id"] not in used_ids]
-            fits = [c for c in cands if _template_fits(c, shapes, width, height)
-                    and (_layout_sig(c["id"], tier, reading, None, None, None,
-                                     policy) or ()) not in used_sigs]
-            if split == "even":
+            focus = list(focus_list)
+            mode = "single" if len(focus) == 1 else "equal"
+            # Ask for every origin. `search_layouts` already ranks the main
+            # catalog first, and the usage sort below lets an extension win
+            # only when it declares the page type's purpose the main lacks.
+            cands = build.search_layouts(len(panels), focus, mode=mode)
+            cands = [c for c in cands if c["id"] not in used_ids
+                     and group_allowed(c["id"], n)]
+            # Judge the real boxes, not only the template's nominal shape: a
+            # candidate the validator would reject (focus over the cap, a cut
+            # below the fair share) is not a candidate.
+            fits = []
+            for c in cands:
+                boxes, _ = build.panel_boxes(
+                    c["id"], tier, reading, None, None, None, policy)
+                if not _boxes_fit(boxes, shapes, focus_list,
+                                  width, height, policy):
+                    continue
+                vec = _layout_vec(c["id"], tier, reading, None, None, None,
+                                  policy)
+                if vec is not None and any(_near(vec, u) for u in used_vecs):
+                    continue
+                fits.append(c)
+            if not focus:
                 equal = [c for c in fits if c.get("equal")]
                 fits = equal or fits
+                bands = [c for c in fits if c.get("orientation") == "rows"]
+                fits = bands or fits
+            # The source catalog's usage tags are the selection rule: rank a
+            # layout that declares this page_type's usages above one that does
+            # not (a dialogue page must not take a "Character entrance"
+            # breakout). Usage is a preference, not a filter, so the page stays
+            # feasible when the catalog is thin.
+            fits.sort(key=lambda c: (
+                0 if (not focus and c.get("equal")) else
+                (1 if not focus else 0),
+                0 if (not focus and c.get("orientation") == "rows") else 1,
+                -build.usage_score(c, page_type),
+                0 if c.get("origin") == "source" else 1,
+                abs(float(c.get("dominant_share") or 0) - 0.55),
+                str(c.get("id")),
+            ))
             focus_share: float | None = None
-            if not fits:
+            if not fits and single_focus:
                 # No template has the focus cut naturally largest. The catalog
                 # still supplies the arrangement: focus_share enlarges the
                 # story's cut on that layout and shrinks the rest. No layout is
@@ -1194,24 +1370,34 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
                 bases = [r for r in build.layout_index()
                          if r["panels"] == len(panels) and not r["strip"]
                          and r["id"] not in used_ids and not r.get("diagonal")
-                         and not r.get("uneven")]
-                bases.sort(key=lambda r: (r.get("origin") != "source", r["id"]))
+                         and not r.get("uneven") and group_allowed(r["id"], n)]
+                usages = build.PAGE_TYPE_USAGE.get(str(page_type or ""), set())
+                bases.sort(key=lambda r: (
+                    0 if set(r.get("usage") or []) & usages else 1,
+                    0 if r.get("origin") == "source" else 1,
+                    r["id"],
+                ))
+                lead = float(policy["focus_lead"])
+                fair = 1.0 / max(1, len(panels))
+                cap = min(0.45, fair + lead)
+                shares = sorted({round(cap, 2), round(cap - 0.02, 2),
+                                 round(cap - 0.04, 2), round(fair + 0.02, 2)},
+                                reverse=True)
                 for base in bases:
-                    for share in (0.5, 0.46, 0.54, 0.42):
+                    for share in shares:
                         boxes, _ = build.panel_boxes(
-                            base["id"], tier, reading, None, share, focus_cut,
+                            base["id"], tier, reading, None, share, single_focus,
                             policy)
-                        if not _boxes_fit(boxes, shapes, focus_cut, split,
+                        if not _boxes_fit(boxes, shapes, focus_list,
                                           width, height, policy):
                             continue
-                        sig = _layout_sig(base["id"], tier, reading, None,
-                                          share, focus_cut, policy)
-                        if sig in used_sigs:
+                        vec = _layout_vec(base["id"], tier, reading, None,
+                                          share, single_focus, policy)
+                        if vec is not None and any(
+                                _near(vec, u) for u in used_vecs):
                             continue
                         fits = [base]
                         focus_share = share
-                        if sig:
-                            used_sigs.add(sig)
                         break
                     if fits:
                         break
@@ -1222,12 +1408,12 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
                                and r.get("dominant_n")})
                 raise StageError(
                     f"page {n}: no catalog layout fits {len(panels)} cuts with "
-                    f"shapes {shapes} and focus cut {focus_cut}. Fix the PAGE, "
+                    f"shapes {shapes} and focus cuts {focus_list}. Fix the PAGE, "
                     "not the catalog: (1) pages_reorder_cut {page, from_n, to_n} "
-                    "to move the focus beat onto a cut the layout makes dominant"
+                    "to move a focus beat onto a cut the layout makes large"
                     + (f" — layouts with {len(panels)} cuts dominate at cuts {doms}"
                        if doms else "")
-                    + "; (2) change the page's cut count (merge/split); "
+                    + "; (2) change the page's focus count or cut count; "
                     "(3) layouts_search lists real candidates. Never invent a "
                     "layout or enlarge a focus past the fair share + 8 points."
                 )
@@ -1241,18 +1427,34 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
             else:
                 layout.pop("focus_share", None)
 
-        final_sig = _layout_sig(
+        final_vec = _layout_vec(
             str(layout.get("template_id")), layout.get("size_tier") or tier,
             layout.get("reading") or reading, layout.get("weights"),
-            layout.get("focus_share"), focus_cut, policy)
-        if final_sig:
-            used_sigs.add(final_sig)
+            layout.get("focus_share"), single_focus, policy)
+        if final_vec:
+            used_vecs.append(final_vec)
         used_ids.add(str(layout.get("template_id")).split("#")[0])
+        tpl_row = index_by_id.get(str(layout.get("template_id")).split("#")[0]) or {}
+        if tpl_row.get("restriction_group"):
+            pages_of = group_pages.setdefault(tpl_row["restriction_group"], [])
+            if n not in pages_of:
+                pages_of.append(n)
 
         # the lettering authoring pass declares boxes for texts that have none,
         # once; the build then draws those boxes verbatim
         build.author_missing_texts(conti, project)
+        _normalize_reading_order(conti, project)
         issues += validate.validate_conti(conti, project, require_layout=True)
+        issues += validate.validate_page_grammar(conti, plan_rows.get(n), project)
+        issues += validate.validate_spatial_shots(conti, project)
+        issues += vcomposition.page_balance_issues(conti, project)
+        issues += vcomposition.text_balance_issues(conti, project)
+        # the screen must run the same lettering/composition checks verify_run
+        # runs: reading order, face/body cover, overlap and cut geometry live in
+        # these two modules, and a stage that skips them shows a clean page that
+        # is not clean.
+        issues += lettering_over_heads(conti, project)
+        issues += vcomposition.composition_issues(conti, project)
         draft = build.build_page(conti, project, characters, lang)
         # the page's real text boxes become the conti's declared boxes: the
         # conti is the truth the checker reads, so an auto-placed balloon must
@@ -1260,6 +1462,11 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
         by_ref = {it.get("ref_id"): it for it in draft.get("items", [])
                   if it.get("label") == "text"}
         for t in conti.get("texts", []):
+            # an author's declared box is the truth: the layout stage must not
+            # re-label it "auto", or the next run clears it and the helper
+            # places it again (the auto-placement path the author forbade)
+            if t.get("box_source") == "author":
+                continue
             placed = by_ref.get(t.get("id"))
             if placed and isinstance(placed.get("bbox"), list):
                 t["bbox"] = placed["bbox"]
@@ -1784,7 +1991,7 @@ def _run_comic_plan(root: Path, stage: Stage, ep: str, caller, dry, feedback, pa
         target_pages = int(raw_target) if raw_target is not None else 4
     except Exception:
         target_pages = 4
-    target_pages = max(4, min(32, round(target_pages / 4) * 4))
+    target_pages = max(4, min(32, target_pages))
 
     system = _system_prompt(stage)
     base = (
@@ -2009,12 +2216,9 @@ def _run_comic_prompts(root: Path, stage: Stage, ep: str, caller, dry, feedback,
 _RUNNERS = {
     "manga-1-source": _run_source,
     "manga-3-bible": _run_bible,
-    "manga-4-refsheets": _run_refsheets,
-    "manga-5-conti": _run_conti,
+    "manga-4-conti": _run_conti,
     "manga-6-page-plan": _run_page_plan,
-    "manga-7-layout": _run_layout,
-    "manga-8-artwork": _run_artwork,
-    "manga-9-prompts": _run_prompts,
+    "manga-5-layout": _run_layout,
     # comic (Type C): a sequence of still frames, no cut splitting
     "comic-1-brief": _run_comic_brief,
     "comic-5-plan": _run_comic_plan,
@@ -2095,7 +2299,7 @@ def run(
     # in the same run, so the conti screen always shows the current plan and the
     # plan gate appears the moment the last page exists. A plan failure belongs
     # on the conti result, not as a failed conti run.
-    if stage_id == "manga-5-conti" and not dry and ep:
+    if stage_id == "manga-4-conti" and not dry and ep:
         plan_stage = registry.BY_ID["manga-6-page-plan"]
         try:
             plan_result = _run_page_plan(root, plan_stage, ep, None, False,
@@ -2176,7 +2380,7 @@ def retemplate(slug: str, ep: str, page: int, layout: dict,
                 )
 
     conti = _read_json(path)
-    history.snapshot(root, [_rel(root, path)], stage="manga-5-conti",
+    history.snapshot(root, [_rel(root, path)], stage="manga-4-conti",
                      note=f"retemplate page {page}", episode=ep, actor=actor)
     conti.setdefault("layout", {}).update(layout)
 
@@ -2200,9 +2404,9 @@ def retemplate(slug: str, ep: str, page: int, layout: dict,
     # boxes are deterministic, so rebuild them here. The artist's captions were
     # written for the old boxes, so they are left alone and go stale — the prompt
     # stage refuses until the page is drawn again (a model call the user starts).
-    sheet_result = run(slug, "manga-7-layout", ep=ep, pages=[page])
+    sheet_result = run(slug, "manga-5-layout", ep=ep, pages=[page])
     return {
-        "conti": {"stage": "manga-5-conti", "note": f"page {page} · template {conti['layout'].get('template_id')}",
+        "conti": {"stage": "manga-4-conti", "note": f"page {page} · template {conti['layout'].get('template_id')}",
                   "files": [_rel(root, path)], "issues": issues},
         "sheet": sheet_result,
         "needs_redraw": True,
@@ -2238,9 +2442,9 @@ def _page_total(root: Path, ep: str, project: dict | None = None) -> int:
 
 def _block_done(root: Path, ep: str, stage_id: str, block: int, page_total: int) -> bool:
     pages = block_pages(page_total, block)
-    if stage_id == "manga-5-conti":
+    if stage_id == "manga-4-conti":
         return all((root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json").is_file() for n in pages)
-    if stage_id == "manga-7-layout":
+    if stage_id == "manga-5-layout":
         return all((root / "episodes" / ep / "pages" / f"page-{n:03d}.sheet.json").is_file() for n in pages)
     if stage_id == "manga-8-artwork":
         return all((root / "episodes" / ep / "pages" / f"page-{n:03d}.art.json").is_file() for n in pages)
@@ -2337,6 +2541,31 @@ def orchestrate(
 
 
 # --------------------------------------------------------------------- review
+_REVIEW_CACHE: dict[tuple[str, str], tuple[float, list[dict]]] = {}
+
+
+def _episode_issues(root: Path, slug: str, ep: str) -> list[dict]:
+    """The one episode validation, shared by every stage review.
+
+    A review is not its own set of checks: it reports what the episode audit
+    says. The result is cached on the newest page/plan mtime so the UI can poll
+    without re-running the whole audit every second.
+    """
+    from ..validation.episode import check as episode_check
+    ep_dir = root / "episodes" / ep
+    stamp = 0.0
+    for pattern in ("pages/page-*.json", "plan/page-story-plan.json"):
+        for p in ep_dir.glob(pattern):
+            stamp = max(stamp, p.stat().st_mtime)
+    key = (slug, ep)
+    hit = _REVIEW_CACHE.get(key)
+    if hit and hit[0] == stamp:
+        return [dict(i) for i in hit[1]]
+    issues = episode_check(slug, ep, root)
+    _REVIEW_CACHE[key] = (stamp, [dict(i) for i in issues])
+    return issues
+
+
 def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -> dict:
     """What a stage produced, and whether it still validates — without running."""
     stage = registry.BY_ID.get(stage_id)
@@ -2350,12 +2579,12 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
         # scope review files/updated_at to the current 4-page block
         page_total = _page_total(root, ep, project)
         wanted = block_pages(page_total, block)
-        if stage_id == "manga-5-conti":
+        if stage_id == "manga-4-conti":
             for n in wanted:
                 p = root / "episodes" / ep / "pages" / f"page-{n:03d}.conti.json"
                 if p.is_file():
                     files.append(_rel(root, p))
-        elif stage_id == "manga-7-layout":
+        elif stage_id == "manga-5-layout":
             for n in wanted:
                 p = root / "episodes" / ep / "pages" / f"page-{n:03d}.sheet.json"
                 if p.is_file():
@@ -2440,11 +2669,11 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
                 {"page": p.get("page"), "page_function": p.get("page_function"),
                  "page_type": p.get("page_type"), "story_job": p.get("story_job"),
                  "cut_count": p.get("cut_count"), "cut_shapes": p.get("cut_shapes"),
-                 "split": p.get("split"), "focus_cut": p.get("focus_cut"),
+                 "focus_cuts": p.get("focus_cuts"),
                  "rhythm": p.get("rhythm"), "source_span": p.get("source_span")}
                 for p in plan.get("pages", [])
             ]
-    elif stage_id == "manga-5-conti" and ep:
+    elif stage_id == "manga-4-conti" and ep:
         page_total = _page_total(root, ep, project)
         contis = []
         for n in range(1, page_total + 1):
@@ -2452,19 +2681,18 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
             if not p.is_file():
                 continue
             conti = _read_json(p)
-            issues += validate.validate_conti(conti, project, require_layout=False)
             layout = conti.get("layout") or {}
             contis.append({"page": n, "panels": len(conti.get("panels", [])),
                            "texts": len(conti.get("texts", [])),
                            "page_type": conti.get("page_type"),
                            "rhythm": conti.get("rhythm"),
-                           "focus_cut": conti.get("focus_cut"),
+                           "focus_cuts": build.focus_cuts_of(conti),
                            "template_suggestion": layout.get("template_id"),
-                           "split": conti.get("split"),
                            "story_job": conti.get("story_job"),
                            "conti": conti})
+        issues += _episode_issues(root, slug, ep)
         summary["pages"] = contis
-    elif stage_id == "manga-7-layout" and ep:
+    elif stage_id == "manga-5-layout" and ep:
         page_total = _page_total(root, ep, project)
         pages = []
         for n in range(1, page_total + 1):
@@ -2480,7 +2708,8 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
                           "texts": sum(1 for it in draft.get("items", []) if it.get("label") == "text"),
                           "width": draft.get("width"), "height": draft.get("height"),
                           "template_suggestion": layout.get("template_id"),
-                          "split": conti.get("split")})
+                          "focus_cuts": build.focus_cuts_of(conti)})
+        issues += _episode_issues(root, slug, ep)
         summary["pages"] = pages
     elif stage_id == "manga-8-artwork" and ep:
         page_total = _page_total(root, ep, project)
@@ -2507,7 +2736,7 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
                 "panel_captions": art.get("panels", []),
                 "text_captions": art.get("texts", []),
                 "template_suggestion": layout.get("template_id"),
-                "split": conti.get("split"),
+                "focus_cuts": build.focus_cuts_of(conti),
             })
         summary["pages"] = pages
     elif stage_id == "manga-9-prompts" and ep:
@@ -2527,7 +2756,7 @@ def review(slug: str, stage_id: str, *, ep: str | None = None, block: int = 1) -
                    "texts": sum(1 for it in draft.get("items", []) if it.get("label") == "text") if draft else None,
                    "width": draft.get("width"), "height": draft.get("height"),
                    "template_suggestion": layout.get("template_id"),
-                   "split": conti.get("split")}
+                   "focus_cuts": build.focus_cuts_of(conti)}
             pages.append(row)
         summary["pages"] = pages
     elif stage_id == "comic-1-brief" and ep:

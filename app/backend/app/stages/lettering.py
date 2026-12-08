@@ -118,8 +118,6 @@ def children_of(parent: dict, parts: list[dict[str, str]]) -> list[dict]:
                  if k not in ("bbox", "bbox_ratio", "font", "lines", "source")}
         child["id"] = f"{pid}-{i + 1}"
         child["source"] = part
-        if i > 0:
-            child["tail"] = "none"
         out.append(child)
     return out
 
@@ -527,14 +525,8 @@ def author_episode(slug: str, ep: str, pages: list[int] | None = None,
                     t.pop("bbox", None)
                     t.pop("bbox_ratio", None)
                     continue
-                # a carrier may straddle a cut's border, never leave the page:
-                # the canvas is the limit, the cut is not
-                bw = box[2] - box[0]
-                bh = box[3] - box[1]
-                box[0] = round(max(0, min(box[0], mapping["width"] - bw)))
-                box[2] = round(box[0] + bw)
-                box[1] = round(max(0, min(box[1], mapping["height"] - bh)))
-                box[3] = round(box[1] + bh)
+                # The authored box is the truth. Draw it exactly where it was
+                # put: no canvas clamp, no move into the page or the cut.
                 t["bbox"] = box
                 # the same box as a ratio of the page: the layout is ratios, so
                 # at another canvas tier the words must scale with it
@@ -547,18 +539,6 @@ def author_episode(slug: str, ep: str, pages: list[int] | None = None,
                 # the size the box was authored for; the renderer draws the
                 # declared box at this size and never re-fits the words
                 t["font"] = round(size, 1)
-                # the tail points at the mouth it belongs to, not at a side
-                # decided before the box was placed
-                if str(t.get("tail") or "none") != "none":
-                    sh = next((compose.head_box(f) for f in figures
-                               if f.get("id") == t.get("speaker")), None)
-                    if sh is not None:
-                        bcx = (box[0] + box[2]) / 2
-                        hcx = (sh[0] + sh[2]) / 2
-                        if hcx < bcx - (box[2] - box[0]) * 0.05:
-                            t["tail"] = "left"
-                        elif hcx > bcx + (box[2] - box[0]) * 0.05:
-                            t["tail"] = "right"
                 flat_by_lang = flatten(t)
                 variants = [v for v in flat_by_lang.values() if v.strip()] or [
                     str(t.get("text") or "")

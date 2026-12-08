@@ -1,5 +1,5 @@
 ---
-name: Manga 2 Project
+name: Manga Project
 description: Run once per project. Writes projects/<slug>/project.json — output mode, canvas tier, reading direction, the three languages, art style, the panel-count range every page must stay inside, and the project's layout/prompt settings. Use after the first episode's source is approved.
 ---
 
@@ -23,9 +23,9 @@ Canvas sizes come from `../manga-craft/prompt-formats.md` §6 and
    Confirm those first, one at a time:
    - "판정: 16페이지 (하한 12 · 상한 24). 16으로 갈까요, 다른 수로 할까요?"
    - "컷 범위 3~5. 이대로 갈까요?"
-   The band is advice; the user may choose another multiple of 4 in 4..32. If they
-   do, update `episode_pages` (and `panels` if the range changes) and say the
-   assessment's breakdown will be re-cut to that count.
+   The band is advice; if the user chooses another count, update `episode_pages`
+   (and `panels` if the range changes) and say the assessment's breakdown will be
+   re-cut to that count.
 3. Ask only for what is missing: reading direction, canvas tier, art style,
    languages.
 4. Write `project.json`:
@@ -58,7 +58,3 @@ Canvas sizes come from `../manga-craft/prompt-formats.md` §6 and
 
 - `project.json` parses and every key above is present.
 - `panels.min` <= `panels.max`, both within 1..8.
-
-## Hand over
-
-Say the settings are locked.

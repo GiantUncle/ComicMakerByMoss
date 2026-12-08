@@ -225,14 +225,14 @@ export default function StepSettings({
           <input
             id="s-ep-pages"
             type="range"
-            min={1}
+            min={4}
             max={32}
             step={1}
             value={draft.episode_pages}
             aria-label="에피소드당 페이지 수"
-            onChange={(e) => setDraft((d) => ({ ...d, episode_pages: Math.max(1, Math.min(32, Math.round(Number(e.target.value)))) }))}
+            onChange={(e) => setDraft((d) => ({ ...d, episode_pages: Math.max(4, Math.min(32, Math.round(Number(e.target.value)))) }))}
           />
-          <span className="muted" style={{ fontSize: "var(--text-sm)" }}>1~32 (기본 12). 4의 배수 권장 — 저장 시 페이지 계획에 맞게 4의 배수로 맞춰집니다.</span>
+          <span className="muted" style={{ fontSize: "var(--text-sm)" }}>4~32 (기본 12). 4페이지 블록은 권장일 뿐, 21처럼 어떤 수든 그대로 저장됩니다.</span>
         </div>
 
         <div className="field" style={{ margin: 0 }}>

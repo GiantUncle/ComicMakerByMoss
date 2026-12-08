@@ -13,7 +13,7 @@ The stage skills reach it by relative path, for example
 | `comic-planning.md` | stages 5, 6, 7 |
 | `character-consistency.md` | stages 3, 4, 6 |
 | `prompt-formats.md` | stages 2, 7 |
-| `negative-prompts.md` | stage 7 |
+| `negative-prompts.md` | prompt compile |
 | `verified-examples.md` | reference |
 | `scripts/` | stages 5, 6, 7 |
 | `templates/` | stages 6, 7 |

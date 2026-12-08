@@ -1124,7 +1124,7 @@ input[type="range"] {
 }
 
 
-/* ---------------------------------------------------- prompt editor (step 7) */
+/* ------------------------------------------ prompt editor (layout page, step 5) */
 .prompt-editor {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr) 340px;
@@ -1230,10 +1230,69 @@ input[type="range"] {
 }
 
 .prompt-canvas-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-3);
+}
+.prompt-canvas-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.prompt-canvas-title .line {
   display: flex;
   align-items: center;
   gap: var(--s-2);
   flex-wrap: wrap;
+}
+.prompt-canvas-title .sub {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--fg-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-canvas-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.verify-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.vbadge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--fg-muted);
+}
+.vbadge--err { background: var(--danger); color: #fff; }
+.vbadge--warn { background: #f2c94c; color: #4a3600; }
+.verify-total {
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+}
+.verify-total.is-bad { color: var(--danger); border-color: var(--danger); }
+.verify-total.is-warn { color: #8a6d1f; border-color: #e0c060; }
+@media (max-width: 980px) {
+  .prompt-canvas-head { grid-template-columns: minmax(0, 1fr); }
+  .prompt-canvas-tools { justify-content: flex-start; }
 }
 
 /* the page area: a board you zoom and drag, like an image editor. Its size

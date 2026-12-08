@@ -3,27 +3,27 @@ import { Bubble, Comical } from "comicaljs";
 import type { Figure, PreviewModel } from "../api";
 import { carrierSpec } from "../lib/carriers";
 
-type Ratio = { rw: number; rh: number };
-
 /**
- * Balloons drawn by comicaljs, over the page.
+ * Balloons drawn by comicaljs, with the words inside them.
  *
- * The declared B-box is truth: the outline that ends up on screen is exactly
- * that box, at that position, with the library's own tail. The library sizes
- * a speech balloon around the element it is given (the element is its text
- * area), so the element's size is solved backwards from the box by measuring
- * what the library actually draws - no transform is ever applied to the drawn
- * shapes, so nothing is stretched and the tail keeps its shape.
+ * Text-first: the words live in the element the library draws around, so the
+ * bubble is sized to the text instead of the text being clipped into a box.
+ * The declared bbox is the anchor and the wrap width; the height follows the
+ * text. If the words make a bubble too big for its cut, the validator reports
+ * it and the author splits the line at punctuation. The renderer never
+ * shrinks, clips, or re-places the words.
  */
-export default function ComicalBalloons({ model }: { model: PreviewModel }) {
+export default function ComicalBalloons({
+  model,
+  showLettering = true,
+}: {
+  model: PreviewModel;
+  showLettering?: boolean;
+}) {
   const host = useRef<HTMLDivElement | null>(null);
   // the balloon is drawn in pixels at the current zoom: a resize (zoom, fit,
-  // window) must redraw it, or the outline drifts off the declared box
+  // window) must redraw it, or the text and outline drift apart
   const [size, setSize] = useState({ w: 0, h: 0 });
-  // how much element the library needs per pixel of balloon box. It depends
-  // on the shape and the box's proportions, not on the zoom, so it is solved
-  // once per model and reused on every redraw.
-  const solved = useRef<{ key: string; map: Map<string, Ratio> } | null>(null);
 
   useEffect(() => {
     const el = host.current;
@@ -43,77 +43,45 @@ export default function ComicalBalloons({ model }: { model: PreviewModel }) {
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
+    const vr = parent.getBoundingClientRect();
+    if (vr.width < 1 || vr.height < 1) return;
     parent.replaceChildren();
-    // the white fill clones live in the page SVG (behind the words), which
-    // React owns. Remove last render's clones first, or they stamp onto the
-    // next page when the model changes.
-    const pageSvg = parent.previousElementSibling as SVGSVGElement | null;
-    if (pageSvg && pageSvg.tagName?.toLowerCase() === "svg") {
-      pageSvg.querySelectorAll("[data-balloon-fill]").forEach((n) => n.remove());
-    }
     const { width, height } = model;
     const panels = model.shapes.filter((s) => s.kind === "panel");
     const texts = model.shapes.filter(
       (s) => s.kind === "text" && s.style !== "plain",
     );
     const thoughtIds: string[] = [];
-    const vr = parent.getBoundingClientRect();
     const sx = vr.width / Math.max(1, width);
     const sy = vr.height / Math.max(1, height);
-    // the library offsets a caption's outline by its border thickness. The
-    // B-box is truth, so the outline is built with no border and the line is
-    // painted below - every shape then lands exactly on its declared box.
     Bubble.defaultBorderWidth = 0;
-
-    const key =
-      `${Math.round(width)}x${Math.round(height)}|` +
-      texts
-        .map(
-          (s) =>
-            `${s.id}:${s.style}:${Math.round(s.w * 10) / 10}x` +
-            `${Math.round(s.h * 10) / 10}`,
-        )
-        .join(",");
-    if (!solved.current || solved.current.key !== key) {
-      const map = new Map<string, Ratio>();
-      for (const s of texts) {
-        const style = styleOf(s);
-        // the probe must be measured in the same pixels the library draws in
-        // (the screen box), not in page units: mixing them made the solved
-        // ratio swallow the page zoom and the balloon came out at a fraction
-        // of its declared box at tiers away from 1:1
-        const bw = s.w * sx;
-        const bh = s.h * sy;
-        let cw = bw;
-        let ch = bh;
-        for (let i = 0; i < 3; i++) {
-          const drawn = measure(parent, style, cw, ch);
-          if (!drawn || drawn.w < 1 || drawn.h < 1) break;
-          cw *= bw / drawn.w;
-          ch *= bh / drawn.h;
-        }
-        map.set(String(s.id), { rw: cw / Math.max(1, bw), rh: ch / Math.max(1, bh) });
-      }
-      solved.current = { key, map };
-    }
-    const ratios = solved.current.map;
 
     for (const s of texts) {
       const style = styleOf(s);
-      const ratio = ratios.get(String(s.id)) ?? { rw: 1, rh: 1 };
-      // the element is the balloon's text area; it is centred on the box, so
-      // the balloon the library draws around it is centred on the box too
-      const ew = s.w * ratio.rw;
-      const eh = s.h * ratio.rh;
-      const ex = s.x + (s.w - ew) / 2;
-      const ey = s.y + (s.h - eh) / 2;
+      const vertical = !!s.vertical;
+      const lines = s.lines?.length ? s.lines : [s.text ?? ""];
+      const pageFont = s.font ?? Math.max(14, Math.min(40, height / 68));
+      // The element is the text itself. The library measures it and draws the
+      // bubble around these words. bbox only fixes the left/top and the wrap
+      // width; the height is whatever the text needs.
       const el = document.createElement("div");
       el.dataset.balloon = String(s.id);
+      el.textContent = lines.join("\n");
       el.style.cssText =
-        `position:absolute;left:${(ex / width) * 100}%;` +
-        `top:${(ey / height) * 100}%;width:${(ew / width) * 100}%;` +
-        `height:${(eh / height) * 100}%;`;
+        `position:absolute;left:${(s.x / width) * 100}%;` +
+        // +2px is a rounding allowance: at tier S the bbox rounds down by a
+        // fraction of a pixel and the final period of a wrapped line can drop
+        // to a new line. The bubble is at most 2px wider than its box.
+        `top:${(s.y / height) * 100}%;` +
+        `width:calc(${(s.w / width) * 100}% + 2px);` +
+        `font:500 ${pageFont * sy}px/${vertical ? 1.15 : 1.3} var(--font-sans);` +
+        `color:${showLettering ? "var(--panel-ink)" : "transparent"};` +
+        "text-align:center;white-space:pre-wrap;overflow-wrap:normal;" +
+        "word-break:keep-all;line-break:strict;padding:0;";
+      if (vertical) el.style.writingMode = "vertical-rl";
       parent.appendChild(el);
+
+      const er = el.getBoundingClientRect();
       const spec = Bubble.getDefaultBubbleSpec(el, style);
       spec.backgroundColors = ["#ffffff"];
       spec.shadowOffset = 0;
@@ -128,28 +96,28 @@ export default function ComicalBalloons({ model }: { model: PreviewModel }) {
       // first mini-bubble overlap the cloud, which doubles the outline; the
       // overlap is masked against the cloud shape after the draw, so the
       // library's own tail is used unchanged.
-      if (style === "speech" || style === "thought") {
+      if (style === "thought") {
+        // leave the library's own thought tail: it roots on the cloud the
+        // library actually drew. Overriding it from the text box made the
+        // mini-bubbles sit inside the cloud as detached rice grains.
+        thoughtIds.push(String(s.id));
+      }
+      if (style === "speech") {
         if (!spec.tails?.length) {
           spec.tails = [{ tipX: 0, tipY: 0, midpointX: 0, midpointY: 0 }];
         }
-        const head =
-          panel?.figures?.find((f) => f.id === s.speaker) ??
-          panel?.figures?.[0];
+        const head = panel?.figures?.find((f) => f.id === s.speaker);
         const tailLen = Math.max(10, 18 * sx);
-        const cx = (s.x + s.w / 2) * sx;
-        const cy = (s.y + s.h / 2) * sy;
+        const cx = er.left - vr.left + er.width / 2;
+        const cy = er.top - vr.top + er.height / 2;
         let dx = 0;
         let dy = 1;
         let target: { x: number; y: number } | null = null;
         let headR = 0;
         if (head) {
           headR = head.w * 0.17;
-          // thought: aim at the head centre but cap the trail length below;
           // speech: aim at the mouth
-          target =
-            style === "thought"
-              ? { x: head.x + head.w / 2, y: head.y + headR }
-              : mouthOf(head);
+          target = mouthOf(head);
           dx = target.x * sx - cx;
           dy = target.y * sy - cy;
         }
@@ -157,30 +125,33 @@ export default function ComicalBalloons({ model }: { model: PreviewModel }) {
         const reach = dlen;
         dx /= dlen;
         dy /= dlen;
-        const halfW = Math.max(1, (s.w * sx) / 2);
-        const halfH = Math.max(1, (s.h * sy) / 2);
-        const edge = Math.min(
-          Math.abs(dx) > 1e-4 ? halfW / Math.abs(dx) : Infinity,
-          Math.abs(dy) > 1e-4 ? halfH / Math.abs(dy) : Infinity,
-        );
-        if (style === "thought" && target) {
-          thoughtIds.push(String(s.id));
-          // near the head, stop at its outline; far away, stop after a fixed
-          // trail length instead of stretching all the way across the page
-          const boundary = reach - headR * sy * 1.05;
-          const cap = Math.max(30, Math.min(90, s.h * sy * 0.9));
-          const tipDist = Math.max(edge + 2, Math.min(boundary, edge + cap));
-          spec.tails[0] = {
-            ...spec.tails[0],
-            tipX: cx + dx * tipDist,
-            tipY: cy + dy * tipDist,
-            midpointX: cx + dx * (edge + (tipDist - edge) * 0.55),
-            midpointY: cy + dy * (edge + (tipDist - edge) * 0.55),
-            autoCurve: true,
-          };
-        } else {
-          const tip = edge + tailLen;
-          const mid = edge + tailLen * 0.45;
+        const halfW = Math.max(1, er.width / 2);
+        const halfH = Math.max(1, er.height / 2);
+        // The bubble is an OVAL, not its bounding rectangle. The tail must start
+        // on the drawn outline: the rectangle formula (min(halfW/|dx|,
+        // halfH/|dy|)) overshoots by up to 41% on a diagonal, so the tail began
+        // outside the bubble and survived only as a 2px notch - the broken
+        // right-side tails. This is the radius of the ellipse along (dx, dy).
+        // A zero direction (mouth at the bubble centre) has no oval radius: fall
+        // back to the short axis. Without the guard it is Infinity and the whole
+        // bubble path fails to draw - the balloon disappears.
+        const radial = Math.hypot(dx / halfW, dy / halfH);
+        const edge = radial > 1e-6
+          ? 1 / radial
+          : Math.min(halfW, halfH);
+        // A tail is a short pointer, not a line drawn to the head. It stops a
+        // small gap before the speaker's MOUTH - subtracting the head radius
+        // again double-counted the face and collapsed the tail to a 2px nub
+        // whenever the figure stood close on the right.
+        const headGap = Math.max(12, headR * sy * 0.25);
+        const headLimit = head ? reach - headGap : Infinity;
+        const floor = edge + Math.max(8, tailLen * 0.5);
+        const tip = Math.min(edge + tailLen, Math.max(floor, headLimit));
+        const mid = edge + (tip - edge) * 0.45;
+        // A non-finite number here (a zero-size box, a mouth on the centre)
+        // poisons the whole bubble path and the balloon stops drawing at all.
+        // Keep the library's default tail instead of writing a broken one.
+        if ([tip, mid, dx, dy].every((n) => Number.isFinite(n))) {
           spec.tails[0] = {
             ...spec.tails[0],
             tipX: cx + dx * tip,
@@ -196,16 +167,20 @@ export default function ComicalBalloons({ model }: { model: PreviewModel }) {
     Comical.startEditing([parent]);
     Comical.update(parent);
     Comical.stopEditing();
-    // comical's fill clone is the exact carrier shape. Move it into the page
-    // SVG just before the words, so the white paper is the balloon's own
-    // silhouette and never covers the lettering; the outline stays above.
+    // The library's own fill sits below the page SVG in this editor, so the
+    // cloud paper disappears behind the panel. Clone the exact bubble shape
+    // into the page SVG, above the panels and below the first caption/text
+    // group: the words (in this layer) stay above it.
+    const pageSvg = parent.previousElementSibling as SVGSVGElement | null;
     if (pageSvg && pageSvg.tagName?.toLowerCase() === "svg") {
-      const textGroups = [...pageSvg.querySelectorAll("g")].filter(
-        (g) => g.querySelector("foreignObject"),
-      );
-      const anchor = textGroups[0] ?? null;
+      const oldFills = [...pageSvg.querySelectorAll("[data-balloon-fill]")];
+      const anchor =
+        [...pageSvg.querySelectorAll("g")].find((g) =>
+          g.querySelector("foreignObject"),
+        ) ?? null;
       const scaleX = width / Math.max(1, vr.width);
       const scaleY = height / Math.max(1, vr.height);
+      const newFills: Element[] = [];
       for (const shape of [
         ...parent.querySelectorAll("svg path, svg polygon"),
       ]) {
@@ -213,8 +188,6 @@ export default function ComicalBalloons({ model }: { model: PreviewModel }) {
         const d = shape.getAttribute("d") ?? "";
         const closed =
           shape.tagName.toLowerCase() === "polygon" || /z\s*$/i.test(d);
-        // a thought cloud is a curved outline that may not end in Z; fill it
-        // too, while straight tail lines are left as strokes
         const curved = /[CQAST]/i.test(d);
         if ((!fill || fill === "none") && !closed && !curved) continue;
         const g = document.createElementNS(
@@ -229,24 +202,21 @@ export default function ComicalBalloons({ model }: { model: PreviewModel }) {
         clone.removeAttribute("stroke");
         g.appendChild(clone);
         pageSvg.insertBefore(g, anchor);
-        // the original stays in the balloon layer as the outline: clear its
-        // fill (the white clone is already behind the words) and let the
-        // stroke pass below paint the line
+        newFills.push(g);
         shape.setAttribute("fill", "none");
+      }
+      for (const n of oldFills) {
+        if (n.isConnected && !newFills.includes(n)) n.remove();
       }
     }
     // one visible line: the library exports the outline plus a fill clone. The
-    // library's own border width is 0 (so the path lands exactly on the B-box),
-    // which leaves the paths with no stroke at all - so every outline path is
-    // given the page ink here. A fill clone shares the outline's geometry, so
-    // stroking it too only draws the same line again, never a second, inset
-    // one. No transform is applied - the outline sits on the declared B-box and
-    // the tail is the library's own.
+    // library's own border width is 0 (so the path lands exactly on the text
+    // area), which leaves the paths with no stroke at all - so every outline
+    // path is given the page ink here. The fill stays the white paper the
+    // words sit on; it is never moved out of this layer.
     for (const shape of parent.querySelectorAll("svg path, svg polygon")) {
       const fill = shape.getAttribute("fill");
       if (fill && fill !== "none") {
-        // the library's own fill clone: keep it white so the carrier's paper
-        // is the exact balloon shape, and leave the outline to the other path
         shape.setAttribute("fill", "#ffffff");
         shape.removeAttribute("stroke");
       } else {
@@ -269,67 +239,20 @@ export default function ComicalBalloons({ model }: { model: PreviewModel }) {
       } catch {
         // already stopped
       }
-      // a stale white fill would stamp onto the next page
-      if (pageSvg && pageSvg.tagName?.toLowerCase() === "svg") {
-        pageSvg.querySelectorAll("[data-balloon-fill]").forEach((n) => n.remove());
-      }
     };
-  }, [model, size]);
+  }, [model, size, showLettering]);
 
   return (
     <div
       ref={host}
       aria-hidden
-      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }}
     />
   );
 }
 
 function styleOf(s: PreviewModel["shapes"][number]): string {
   return carrierSpec(s.style).comical;
-}
-
-/**
- * Draws one balloon with no tail in a throwaway layer and returns the size of
- * the outline the library actually produces for an element of w x h.
- */
-function measure(
-  host: HTMLElement,
-  style: string,
-  w: number,
-  h: number,
-): { w: number; h: number } | null {
-  const probe = document.createElement("div");
-  probe.style.cssText =
-    "position:absolute;left:-20000px;top:0;width:100%;height:100%;";
-  const el = document.createElement("div");
-  el.style.cssText =
-    `position:absolute;left:0;top:0;width:${Math.max(1, w)}px;` +
-    `height:${Math.max(1, h)}px;`;
-  el.dataset.balloon = "probe";
-  probe.appendChild(el);
-  host.appendChild(probe);
-  try {
-    const spec = Bubble.getDefaultBubbleSpec(el, style);
-    spec.backgroundColors = ["rgba(255,255,255,0)"];
-    spec.shadowOffset = 0;
-    spec.tails = [];
-    new Bubble(el).setBubbleSpec(spec);
-    Comical.startEditing([probe]);
-    Comical.update(probe);
-    Comical.stopEditing();
-    const shapes = [...probe.querySelectorAll("svg path, svg polygon")].map(
-      (p) => p.getBoundingClientRect(),
-    );
-    if (!shapes.length) return null;
-    const l = Math.min(...shapes.map((r) => r.left));
-    const t = Math.min(...shapes.map((r) => r.top));
-    const r = Math.max(...shapes.map((x) => x.right));
-    const b = Math.max(...shapes.map((x) => x.bottom));
-    return { w: r - l, h: b - t };
-  } finally {
-    probe.remove();
-  }
 }
 
 /**
