@@ -66,7 +66,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "컷이 읽기 시작 쪽에서 시작하지 않는다",
         "invariant": "RTL은 첫 캐리어 중심 x ≥ 컷 중심 x, LTR은 반대",
         "fix": [
-            _put("texts[first_carrier].bbox를 컷의 읽기 시작 절반으로 옮긴다",
+            _put("pages_place_candidates의 best_start_ok 후보로 texts[first_carrier].bbox를 교체한다",
                  "첫 캐리어가 읽기 끝 절반에 있을 때"),
             _retake("상자와 beats를 함께 다시 써야 할 때"),
         ],
@@ -78,7 +78,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "컷이 읽기 끝 쪽에서 끝나지 않는다",
         "invariant": "같은 행의 마지막 캐리어는 읽기 반대쪽에서 끝난다",
         "fix": [
-            _put("texts[last_carrier].bbox를 컷의 반대쪽으로 옮긴다",
+            _put("pages_place_candidates의 상위 후보로 texts[last_carrier].bbox를 교체한다 (읽기 끝쪽 점수 항목 확인)",
                  "마지막 캐리어가 읽기 시작 절반에 있을 때"),
             _retake("캐리어 순서 자체가 틀렸을 때"),
         ],
@@ -92,7 +92,7 @@ RULES: dict[str, dict[str, Any]] = {
         "fix": [
             _put("texts/beats의 순서를 실제 상자 위치와 일치시킨다",
                  "beats가 위치와 반대일 때"),
-            _put("boxes를 옮겨 이전 캐리어보다 오른쪽에 두지 않는다",
+            _put("pages_place_candidates의 상위 후보로 boxes를 교체해 이전 캐리어 흐름을 지킨다",
                  "상자 자체가 역방향일 때"),
             _retake("인물/텍스트 순서를 다시 짜야 할 때"),
         ],
@@ -132,7 +132,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "글자가 인물의 얼굴을 덮는다",
         "invariant": "캐리어 상자와 얼굴 상자의 교차는 0",
         "fix": [
-            _put("texts[id].bbox를 얼굴 밖(위/옆)으로 옮긴다",
+            _put("pages_place_candidates의 상위 후보로 texts[id].bbox를 교체한다 (얼굴 겹침은 후보에서 제외됨)",
                  "상자가 얼굴과 겹칠 때"),
             _rewrap("상자 폭은 그대로 두고 줄바꿈만 다시 한다",
                      "폭이 좁아 줄이 넘칠 때"),
@@ -146,7 +146,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "글자가 인물의 몸을 덮는다",
         "invariant": "캐리어는 인물 옆에 놓이고 몸 위에 놓이지 않는다",
         "fix": [
-            _put("texts[id].bbox를 인물 몸 밖으로 옮긴다", "몸과 겹칠 때"),
+            _put("pages_place_candidates의 상위 후보로 texts[id].bbox를 교체한다", "몸과 겹칠 때"),
             _rewrap("줄바꿈만 다시 해 상자를 줄인다", "상자가 넓을 때"),
             _retake("컷 구도를 다시 짜야 할 때"),
         ],
@@ -185,7 +185,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "캐리어가 컷의 좌우 중앙에 있다",
         "invariant": "캐리어는 한쪽 면에 붙고 중앙은 그림이 차지한다",
         "fix": [
-            _put("texts[id].bbox를 컷의 좌/우로 붙인다", "일반 컷일 때"),
+            _put("pages_place_candidates의 상위 후보로 texts[id].bbox를 교체한다 (중앙 위치는 후보에서 제외됨)", "일반 컷일 때"),
             _put("panels[n].object_at을 left/right로 옮긴다",
                  "오브젝트 컷이고 캐리어가 중앙에 있을 때"),
             _put("내레이션 전용 컷이면 cut.narration=true로 선언한다",
@@ -200,7 +200,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "시선이 향하는 공간을 글자가 막는다",
         "invariant": "캐리어는 인물이 바라보는 쪽을 비운다",
         "fix": [
-            _put("texts[id].bbox를 인물 뒤쪽으로 옮긴다", "시선 공간과 겹칠 때"),
+            _put("pages_place_candidates의 상위 후보로 texts[id].bbox를 교체한다 (시선 공간 겹침은 후보에서 제외됨)", "시선 공간과 겹칠 때"),
             _put("cut.figures[].slot으로 인물을 반대편에 둔다",
                  "인물 위치를 바꿀 수 있을 때"),
             _retake("시선/구도를 다시 짜야 할 때"),
@@ -213,7 +213,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "캐리어가 한 밴드에 몰린다",
         "invariant": "페이지의 캐리어가 위/중간/아래로 분산된다",
         "fix": [
-            _put("한두 캐리어의 bbox를 다른 밴드로 옮긴다", "한 밴드에 몰렸을 때"),
+            _put("pages_density로 글자 채널의 빈 밴드를 확인하고, pages_place_candidates의 상위 후보로 한두 캐리어의 bbox를 교체한다", "한 밴드에 몰렸을 때"),
             _lettering("빈 컷에 캐리어를 배치해야 할 때"),
         ],
         "rerun": "manga-5-layout",
@@ -224,7 +224,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "캐리어가 한쪽에 몰린다",
         "invariant": "페이지의 캐리어가 좌/우로 분산된다",
         "fix": [
-            _put("한두 캐리어의 bbox를 반대쪽으로 옮긴다", "한쪽에 몰렸을 때"),
+            _put("pages_density로 글자 채널의 빈쪽을 확인하고, pages_place_candidates의 상위 후보로 한두 캐리어의 bbox를 교체한다", "한쪽에 몰렸을 때"),
         ],
         "rerun": "manga-5-layout",
         "never": NEVER,
@@ -256,7 +256,7 @@ RULES: dict[str, dict[str, Any]] = {
         "title": "텍스트가 자기 컷 밖에 있다",
         "invariant": "캐리어는 자기 컷의 내용 영역 안에 있다",
         "fix": [
-            _put("texts[id].bbox를 자기 컷 안으로 옮긴다", "컷 밖일 때"),
+            _put("pages_place_candidates의 상위 후보로 texts[id].bbox를 교체한다 (자기 컷 밖 위치는 후보에서 제외됨)", "컷 밖일 때"),
         ],
         "rerun": "manga-5-layout",
         "never": NEVER,
@@ -453,7 +453,7 @@ RULES: dict[str, dict[str, Any]] = {
         "domain": "composition", "default_level": "warning",
         "title": "페이지 질량이 위/아래로 치우쳤다",
         "invariant": "측정 기준(경고): 위/중간/아래 분산",
-        "judge": "컷 구도상 정당할 수 있다. 한 컷을 옮겨 빈 밴드를 채울 수 있는지 판단한다.",
+        "judge": "컷 구도상 정당할 수 있다. pages_density로 그림/글자 채널 중 어느 쪽이 빈 밴드를 만들었는지 확인한 뒤 판단한다.",
         "fix": [],
         "rerun": None,
         "never": NEVER,
@@ -462,7 +462,7 @@ RULES: dict[str, dict[str, Any]] = {
         "domain": "composition", "default_level": "warning",
         "title": "페이지 질량이 좌/우로 치우쳤다",
         "invariant": "측정 기준(경고): 좌/우 분산",
-        "judge": "컷 구도상 정당할 수 있다. 한 컷의 figure slot을 옮겨 균형을 본다.",
+        "judge": "컷 구도상 정당할 수 있다. pages_density로 그림/글자 채널을 따로 보고, 옮길 땐 figure slot 또는 pages_place_candidates 후보로 균형을 본다.",
         "fix": [],
         "rerun": None,
         "never": NEVER,

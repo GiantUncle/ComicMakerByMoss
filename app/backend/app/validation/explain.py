@@ -580,6 +580,8 @@ WORKFLOW = """\
 2. issues_explain {slug, ep, codes?, pages?} - 각 오류의 why/evidence/fix.
 3. fix.options를 순서대로 실행한다 (tool + args + edit).
    - pages_put은 conti 전체를 쓰는 도구다. edit에 적힌 필드만 바꾼다.
+   - 캐리어 bbox를 옮기기 전에 pages_place_candidates로 규칙을 통과하는 후보를 받아라. 시작쪽 오류면 best_start_ok를, 그 외에는 점수 상위 후보를 pages_put에 적용하고, 후보가 없거나 점수가 음수이면 억지로 옮기지 마라.
+   - 균형/밀도 판단 전에는 pages_density로 그림·글자 채널을 따로 확인해라. 한 채널만 몰린 페이지에 다른 채널을 옮기는 것은 답이 아니다.
    - layout은 pages_relayout → stages_retemplate → pages_reorder_cut 순서.
 4. status가 unsatisfiable/conflict이면 고치지 말고 사람에게 선택지를 보고한다.
 5. 수정한 페이지의 스테이지를 다시 돌린 뒤 verify_run으로 재검증한다.

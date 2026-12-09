@@ -10,12 +10,13 @@ undoable and the live feed sees it.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import history, projects, units
+from . import density, history, projects, units
 from .stages import build, compose, lettering, runner
 
 
@@ -300,6 +301,552 @@ def pages_free_space(slug: str, ep: str, page: int,
                          for o in p["soft"]],
             } for n, p in panels.items()
         },
+        "texts": out_texts,
+    }
+
+
+# ------------------------------------------------------- density / placement
+# Evidence for fixing a page without guessing: channel-separated density
+# (density.py) and scored carrier placements over the same hard constraints
+# the lettering validator enforces. Both are read-only; applying a candidate
+# still goes through pages_put, and verify_run judges the result.
+
+def _load_measure_page(slug: str, ep: str, page: int):
+    root = _root(slug)
+    path = _artifact(root, ep, page, "conti")
+    if not path.is_file():
+        raise HTTPException(404, f"no conti for page {page}")
+    conti = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        units.require_ratio(conti, f"page {page}")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    project = json.loads((root / "project.json").read_text(encoding="utf-8"))
+    mapping = build.assign_panels(conti, project)
+    reading = mapping.get("reading") or (conti.get("layout") or {}).get("reading") \
+        or project.get("reading_direction", "rtl")
+    width = float(mapping.get("width") or 1.0)
+    height = float(mapping.get("height") or 1.0)
+    return conti, project, mapping, reading, width, height
+
+
+@router.get("/pages/{page}/density", operation_id="pages_density")
+def page_density_endpoint(slug: str, ep: str, page: int, grid: int = 3) -> dict:
+    """Channel-separated page density: image, lettering, sfx and all ink.
+
+    For each channel: the exact share of its union area in every cell of a
+    `grid` x `grid` page partition (ratios, tier-independent), its centroid
+    and spread, entropy/effective cells, and the fullest/emptiest cells.
+    Evidence for the balance judgement - nothing here passes or fails a page.
+    """
+    conti, project, _mapping, _reading, _w, _h = _load_measure_page(slug, ep, page)
+    out = density.page_density(conti, project, grid)
+    out["page"] = page
+    return out
+
+
+_KIND_RANK = {"narration": 0, "sfx": 1, "thought": 2, "dialogue": 3}
+
+
+def _measure_scene(conti: dict, mapping: dict, reading: str) -> dict:
+    cuts = {int(p.get("n", 0)): p for p in conti.get("panels") or []}
+    panels: dict[int, dict] = {}
+    for n, lp in mapping["assigned"].items():
+        base = [float(v) for v in (lp.get("content_bbox") or lp.get("bbox") or [])]
+        cut = cuts.get(n, {})
+        figs = []
+        for f in compose.figure_slots(cut, base, reading):
+            hb = [float(v) for v in compose.head_box(f)]
+            look = str(f.get("facing") or "")
+            room = None
+            if look == "left":
+                room = [base[0], hb[1], hb[0], hb[3]]
+            elif look == "right":
+                room = [hb[2], hb[1], base[2], hb[3]]
+            figs.append({
+                "id": str(f.get("id")), "head": hb,
+                "body": [float(f["x"]), float(f["y"]),
+                         float(f["x"]) + float(f["w"]), float(f["y"]) + float(f["h"])],
+                "room": room, "facing": look,
+            })
+        panels[int(n)] = {"bbox": base, "cut": cut, "figures": figs}
+    return panels
+
+
+def _sequence_nodes(n: int, cut: dict, base: list[float], figs: list[dict],
+                    by_id: dict, panel_texts: list[dict]) -> list[dict]:
+    """The cut's reading chain as the flow validator walks it (lettering.py)."""
+    cx = (base[0] + base[2]) / 2
+    cy = (base[1] + base[3]) / 2
+    chh = base[3] - base[1]
+    head_by_id = {f["id"]: f["head"] for f in figs}
+    nodes: list[dict] = []
+
+    def text_node(tid: str) -> dict | None:
+        b = (by_id.get(tid) or {}).get("bbox")
+        if not (isinstance(b, list) and len(b) == 4):
+            return None
+        return {"id": tid, "cx": (float(b[0]) + float(b[2])) / 2,
+                "cy": (float(b[1]) + float(b[3])) / 2}
+
+    if (cut.get("object_at") not in (None, "", "outside")
+            or (str(cut.get("shot")) == "insert" and not cut.get("characters"))):
+        nodes.append({"id": None, "cx": cx, "cy": cy})
+    elif cut.get("bg") and not cut.get("characters") and str(cut.get("shot")) != "insert":
+        nodes.append({"id": None, "cx": cx, "cy": base[1] + chh * 0.15})
+    used: set[str] = set()
+    dialogue = [str(x) for x in (cut.get("dialogue") or []) if str(x) in by_id]
+    for beat in [str(x) for x in (cut.get("beats") or [])]:
+        if beat == "text":
+            tid = next((t for t in dialogue if t not in used), None)
+            node = text_node(tid) if tid else None
+            if node:
+                nodes.append(node)
+                used.add(tid)
+        elif beat in head_by_id and beat not in used:
+            hb = head_by_id[beat]
+            nodes.append({"id": None, "cx": (hb[0] + hb[2]) / 2, "cy": (hb[1] + hb[3]) / 2})
+            used.add(beat)
+    for cid in [str(c) for c in cut.get("characters") or []]:
+        hb = head_by_id.get(cid)
+        if hb is not None and cid not in used:
+            nodes.append({"id": None, "cx": (hb[0] + hb[2]) / 2, "cy": (hb[1] + hb[3]) / 2})
+            used.add(cid)
+    for tid in dialogue:
+        node = text_node(tid)
+        if node and tid not in used:
+            nodes.append(node)
+            used.add(tid)
+    rest = sorted((t for t in panel_texts if str(t.get("id")) not in used),
+                  key=lambda t: (_KIND_RANK.get(str(t.get("kind")), 4), str(t.get("id", ""))))
+    for t in rest:
+        node = text_node(str(t.get("id")))
+        if node:
+            nodes.append(node)
+            used.add(str(t.get("id")))
+    return nodes
+
+
+def _rect_cell_areas(box: list[float], grid: int = 3) -> list[float]:
+    edges = [i / grid for i in range(grid + 1)]
+    out: list[float] = []
+    for row in range(grid):
+        for col in range(grid):
+            cell = [edges[col], edges[row], edges[col + 1], edges[row + 1]]
+            out.append(units.overlap(box, cell))
+    return out
+
+
+def _entropy_max(areas: list[float]) -> tuple[float, float]:
+    total = sum(areas)
+    if total <= 0:
+        return 0.0, 0.0
+    shares = [a / total for a in areas]
+    entropy = -sum(p * math.log(p) for p in shares if p > 0)
+    return entropy, max(shares)
+
+
+@router.get("/pages/{page}/place-candidates", operation_id="pages_place_candidates")
+def place_candidates(slug: str, ep: str, page: int,
+                     text_id: str | None = None, step: float = 0.008,
+                     limit: int = 8, include_soft: bool = False) -> dict:
+    """Scored placements for one carrier (or every carrier) in its own cut.
+
+    Samples top-left positions at `step` (a page ratio) and keeps only those
+    satisfying the lettering hard rules at the carrier's current size: inside
+    its cut, off every face, body cover within the validator's allowance (off
+    bodies entirely when `include_soft`), clear of the speaker's looking room
+    and of the other carriers, and not centred unless narration-only. Each
+    survivor is scored on reading-start side, margins to the previous/next
+    nodes in the cut's reading chain and in the dialogue sequence, distance
+    to the speaker, nearest-carrier gap, and the change in the text channel's
+    3x3 density (entropy and fullest cell). Returns the best few, spread out,
+    with the current box scored for comparison. Read-only: apply a winner with
+    pages_put, then verify.
+    """
+    if not (0 < float(step) <= 0.1):
+        raise HTTPException(400, "step is a page ratio (e.g. 0.008), not a pixel count")
+    limit = max(1, min(20, int(limit or 8)))
+    conti, project, mapping, reading, width, height = _load_measure_page(slug, ep, page)
+    rtl = reading != "ltr"
+    panels = _measure_scene(conti, mapping, reading)
+    by_id = {str(t.get("id")): t for t in conti.get("texts") or []}
+    all_texts = [t for t in (conti.get("texts") or [])
+                 if isinstance(t.get("bbox"), list) and len(t.get("bbox")) == 4]
+    targets = [t for t in all_texts if text_id is None or str(t.get("id")) == text_id]
+    page_order = [str(x.get("id")) for x in sorted(
+        all_texts, key=lambda x: int(x.get("panel_ref") or 0))]
+
+    def ratio_box(b: list[float]) -> list[float]:
+        return units.to_ratio([float(v) for v in b], width, height)
+
+    out_texts = []
+    for t in targets:
+        tid = str(t.get("id"))
+        n = int(t.get("panel_ref") or 0)
+        pan = panels.get(n)
+        if not pan:
+            continue
+        base = pan["bbox"]
+        cut = pan["cut"]
+        figs = pan["figures"]
+        cur = [float(v) for v in t["bbox"]]
+        w, h = cur[2] - cur[0], cur[3] - cur[1]
+        cw, chh = base[2] - base[0], base[3] - base[1]
+        cut_cx = (base[0] + base[2]) / 2
+        kind = str(t.get("kind") or "").lower()
+        speaker = str(t.get("speaker") or "")
+        panel_texts = [x for x in all_texts if int(x.get("panel_ref") or 0) == n]
+        others = [(str(x.get("id")), [float(v) for v in x["bbox"]])
+                  for x in panel_texts if str(x.get("id")) != tid]
+        seq = _sequence_nodes(n, cut, base, figs, by_id, panel_texts)
+        seq_idx = next((i for i, nd in enumerate(seq) if nd["id"] == tid), None)
+        first_text_idx = next((i for i, nd in enumerate(seq) if nd["id"] is not None), None)
+        is_first = (seq_idx is not None and seq_idx == first_text_idx)
+        prev_node = seq[seq_idx - 1] if seq_idx is not None and seq_idx > 0 else None
+        next_node = seq[seq_idx + 1] if seq_idx is not None and seq_idx + 1 < len(seq) else None
+        dialogue = [str(x) for x in (cut.get("dialogue") or []) if str(x) in by_id]
+        d_idx = dialogue.index(tid) if tid in dialogue else None
+        last_text_idx = max((i for i, nd in enumerate(seq) if nd["id"] is not None),
+                            default=None)
+        is_last = seq_idx is not None and seq_idx == last_text_idx
+        p_idx = page_order.index(tid) if tid in page_order else None
+        page_prev_id = page_order[p_idx - 1] if p_idx is not None and p_idx > 0 else None
+        page_next_id = page_order[p_idx + 1] if p_idx is not None and p_idx + 1 < len(page_order) else None
+        ordered_panels = sorted(panels)
+        cut_pos = ordered_panels.index(n) if n in ordered_panels else None
+        neighbor_cuts = []
+        if cut_pos is not None:
+            if cut_pos > 0:
+                neighbor_cuts.append(ordered_panels[cut_pos - 1])
+            if cut_pos + 1 < len(ordered_panels):
+                neighbor_cuts.append(ordered_panels[cut_pos + 1])
+
+        def _signature(panel_no: int, cand_box: list[float] | None = None):
+            pan = panels.get(panel_no)
+            if not pan:
+                return None
+            bb = pan["bbox"]
+            boxes = [f["head"] for f in pan["figures"]]
+            for x in all_texts:
+                if int(x.get("panel_ref") or 0) != panel_no:
+                    continue
+                if str(x.get("id")) == tid and cand_box is not None:
+                    boxes.append(list(cand_box))
+                else:
+                    boxes.append([float(v) for v in x["bbox"]])
+            ccx = (bb[0] + bb[2]) / 2
+            left = right = 0.0
+            for b in boxes:
+                ix1, iy1 = max(b[0], bb[0]), max(b[1], bb[1])
+                ix2, iy2 = min(b[2], bb[2]), min(b[3], bb[3])
+                if ix2 <= ix1 or iy2 <= iy1:
+                    continue
+                left += max(0.0, min(ix2, ccx) - ix1) * (iy2 - iy1)
+                right += max(0.0, ix2 - max(ix1, ccx)) * (iy2 - iy1)
+            side = "L" if left > right * 1.8 else "R" if right > left * 1.8 else "C"
+            flat = False
+            if len(boxes) >= 3:
+                ys = [(b[1] + b[3]) / 2 for b in boxes]
+                flat = (max(ys) - min(ys)) <= (bb[3] - bb[1]) * 0.12
+            band = int(((bb[1] + bb[3]) / 2) * 3)
+            return (side, flat, band)
+
+        neighbor_sigs = [_signature(nb) for nb in neighbor_cuts]
+
+        carriers_ns = [x for x in panel_texts if str(x.get("kind") or "").lower() != "sfx"]
+        narration_only = bool(
+            carriers_ns and cut.get("narration")
+            and all(str(x.get("kind") or "").lower() == "narration" for x in carriers_ns)
+            and not figs)
+        speaker_fig = next((f for f in figs if f["id"] == speaker), None)
+        relevant_rooms = [f["room"] for f in figs
+                          if f["room"] and (not speaker or f["id"] == speaker)]
+
+        # text-channel density before, for the delta score (sum of areas)
+        channel_boxes = [ratio_box(x["bbox"]) for x in all_texts
+                         if (str(x.get("kind") or "").lower() == "sfx") == (kind == "sfx")]
+        before_areas = [0.0] * 9
+        for b in channel_boxes:
+            for i, a in enumerate(_rect_cell_areas(b)):
+                before_areas[i] += a
+        ent_before, max_before = _entropy_max(before_areas)
+        old_areas = _rect_cell_areas(ratio_box(cur))
+
+        def hard_ok(box: list[float]) -> bool:
+            if (box[0] < base[0] - 0.001 or box[1] < base[1] - 0.001
+                    or box[2] > base[2] + 0.001 or box[3] > base[3] + 0.001):
+                return False
+            if any(units.overlap(box, ob) > 0 for _oid, ob in others):
+                return False
+            if kind == "sfx":
+                return True
+            bcx = (box[0] + box[2]) / 2
+            if not narration_only and abs(bcx - cut_cx) <= cw * 0.10:
+                return False
+            area_box = units.area(box)
+            covered = 0
+            for f in figs:
+                if units.overlap(box, f["head"]) > 0:
+                    return False
+                hit = units.overlap(box, f["body"])
+                if include_soft and hit > 0:
+                    return False
+                if hit > 0.10 * units.area(f["body"]):
+                    return False
+                if hit > 0.10 * area_box:
+                    covered += 1
+            if covered >= 2:
+                return False
+            if len(figs) >= 2:
+                centers = [(f["body"][0] + f["body"][2]) / 2 for f in figs]
+                mid = (min(centers) + max(centers)) / 2
+                top = min(f["body"][1] for f in figs)
+                bottom = max(f["body"][1] + 0.6 * (f["body"][3] - f["body"][1]) for f in figs)
+                if box[0] < mid < box[2] and box[1] < bottom and box[3] > top:
+                    return False
+            for room in relevant_rooms:
+                if units.overlap(box, room) > 0.10 * max(1e-9, area_box):
+                    return False
+            return True
+
+        def score_box(box: list[float]) -> tuple[float, dict, dict]:
+            bcx = (box[0] + box[2]) / 2
+            bcy = (box[1] + box[3]) / 2
+            score = 0.0
+            parts: dict[str, float] = {}
+            start_ok = bcx >= cut_cx - 0.001 if rtl else bcx <= cut_cx + 0.001
+            if is_first:
+                v = 35.0 if start_ok else -35.0
+                score += v
+                parts["start_side"] = v
+            tol_x = max(0.006, cw * 0.05)
+            tol_y = max(0.004, chh * 0.06)
+
+            def node_flow(other: dict, before: bool) -> float:
+                # earlier -> later along the reading chain; RTL moves left.
+                ex, ey = (other["cx"], other["cy"]) if before else (bcx, bcy)
+                lx, ly = (bcx, bcy) if before else (other["cx"], other["cy"])
+                dy = ly - ey
+                if dy < -tol_y:
+                    return -45.0
+                wrong_x = (lx > ex + tol_x) if rtl else (lx < ex - tol_x)
+                if abs(dy) < chh * 0.25 and wrong_x:
+                    return -45.0
+                forward = (ex - lx) if rtl else (lx - ex)
+                return min(10.0, max(0.0, dy) * 60 + max(0.0, forward) * 40)
+
+            if prev_node:
+                v = node_flow(prev_node, True)
+                score += v
+                parts["prev_node"] = v
+            if next_node:
+                v = node_flow(next_node, False)
+                score += v
+                parts["next_node"] = v
+            if d_idx is not None:
+                def dcenter(did: str) -> tuple[float, float, list[float]] | None:
+                    b = by_id[did].get("bbox")
+                    if not (isinstance(b, list) and len(b) == 4):
+                        return None
+                    bb = [float(v) for v in b]
+                    return ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, bb)
+
+                seq_v = 0.0
+                if d_idx > 0 and (a := dcenter(dialogue[d_idx - 1])):
+                    ovx = min(box[2], a[2][2]) - max(box[0], a[2][0])
+                    stacked = ovx > 0.5 * max(0.002, min(w, a[2][2] - a[2][0]))
+                    wrong = (bcy < a[1] - tol_y) if stacked else \
+                        ((bcx > a[0] + tol_x) if rtl else (bcx < a[0] - tol_x))
+                    seq_v += -18.0 if wrong else 6.0
+                if d_idx + 1 < len(dialogue) and (b := dcenter(dialogue[d_idx + 1])):
+                    ovx = min(box[2], b[2][2]) - max(box[0], b[2][0])
+                    stacked = ovx > 0.5 * max(0.002, min(w, b[2][2] - b[2][0]))
+                    wrong = (b[1] < bcy - tol_y) if stacked else \
+                        ((b[0] > bcx + tol_x) if rtl else (b[0] < bcx - tol_x))
+                    seq_v += -18.0 if wrong else 6.0
+                score += seq_v
+                parts["dialogue_sequence"] = seq_v
+            # page-level sequence across cuts: beside cuts must keep moving in
+            # the reading direction, and a new row resets to the start side
+            page_v = 0.0
+
+            def _pbox(pid: str | None):
+                if not pid:
+                    return None, None
+                src = by_id.get(pid) or {}
+                b = src.get("bbox")
+                if not (isinstance(b, list) and len(b) == 4):
+                    return None, None
+                return [float(v) for v in b], int(src.get("panel_ref") or 0)
+
+            pb_box, pb_panel = _pbox(page_prev_id)
+            if pb_box is not None and pb_panel != n and pb_panel in panels:
+                pa = panels[pb_panel]["bbox"]
+                pcx = (pb_box[0] + pb_box[2]) / 2
+                if base[1] >= pa[3] - 0.05 * (pa[3] - pa[1]):
+                    if box[3] <= pb_box[1] + 0.001:
+                        page_v -= 45.0
+                    elif is_first:
+                        ovx = min(base[2], pa[2]) - max(base[0], pa[0])
+                        if ovx >= 0.5 * min(cw, pa[2] - pa[0]):
+                            ok = bcx > pcx if rtl else bcx < pcx
+                            page_v += 8.0 if ok else -45.0
+                else:
+                    wrong = (box[0] >= pb_box[2] - 0.001) if rtl else (box[2] <= pb_box[0] + 0.001)
+                    page_v += -45.0 if wrong else 6.0
+            nx_box, nx_panel = _pbox(page_next_id)
+            if nx_box is not None and nx_panel != n and nx_panel in panels:
+                nb = panels[nx_panel]["bbox"]
+                ncx = (nx_box[0] + nx_box[2]) / 2
+                if nb[1] >= base[3] - 0.05 * chh:
+                    if nx_box[3] <= box[1] + 0.001:
+                        page_v -= 45.0
+                    elif is_last:
+                        ovx = min(nb[2], base[2]) - max(nb[0], base[0])
+                        if ovx >= 0.5 * min(cw, nb[2] - nb[0]):
+                            ok = ncx > bcx if rtl else ncx < bcx
+                            page_v += 8.0 if ok else -45.0
+                else:
+                    wrong = (nx_box[0] >= box[2] - 0.001) if rtl else (nx_box[2] <= box[0] + 0.001)
+                    page_v += -45.0 if wrong else 6.0
+            score += page_v
+            parts["page_sequence"] = page_v
+            sig = _signature(n, box)
+            rhythm_v = 0.0
+            for nsig in neighbor_sigs:
+                if nsig and sig == nsig and (sig[0] != "C" or sig[1]):
+                    rhythm_v -= 30.0
+            score += rhythm_v
+            parts["repeated_rhythm"] = rhythm_v
+            if speaker_fig:
+                hb = speaker_fig["head"]
+                hx, hy = (hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2
+                dist = math.hypot((bcx - hx) / max(cw, 1e-9), (bcy - hy) / max(chh, 1e-9))
+                v = -dist * 18.0
+                score += v
+                parts["speaker_distance"] = v
+                parts["speaker_distance_ratio"] = dist
+            nearest_gap = math.inf
+            for _oid, ob in others:
+                dx = max(ob[0] - box[2], box[0] - ob[2], 0.0)
+                dy = max(ob[1] - box[3], box[1] - ob[3], 0.0)
+                gap = math.hypot(dx / width, (dy / height) * units.PAGE_ASPECT)
+                nearest_gap = min(nearest_gap, gap)
+            if math.isfinite(nearest_gap):
+                v = -max(0.0, (12.0 / 992.0) - nearest_gap) * 300.0 + min(6.0, nearest_gap * 25.0)
+                score += v
+                parts["nearest_text_gap"] = nearest_gap
+                parts["text_gap"] = v
+            area_box = units.area(box)
+            if kind != "sfx" and area_box > 0:
+                body_cov = sum(units.overlap(box, f["body"]) for f in figs) / area_box
+                room_cov = sum(units.overlap(box, r) for r in relevant_rooms) / area_box
+                v = -body_cov * 30.0 - room_cov * 60.0
+                score += v
+                parts["body_cover_ratio"] = body_cov
+                parts["looking_room_ratio"] = room_cov
+                parts["figure_clearance"] = v
+            if kind != "sfx" and not narration_only:
+                margin = (abs(bcx - cut_cx) - cw * 0.10) / max(cw, 1e-9)
+                v = min(6.0, max(0.0, margin) * 20.0)
+                score += v
+                parts["off_centre"] = v
+            edge = min(box[0] - base[0], base[2] - box[2],
+                       (box[1] - base[1]) * units.PAGE_ASPECT,
+                       (base[3] - box[3]) * units.PAGE_ASPECT)
+            v = min(3.0, max(0.0, edge) * 10.0)
+            score += v
+            parts["edge_margin"] = v
+            new_areas = _rect_cell_areas(ratio_box(box))
+            after = [max(0.0, before_areas[i] - old_areas[i] + new_areas[i])
+                     for i in range(9)]
+            ent_after, max_after = _entropy_max(after)
+            v = (ent_after - ent_before) * 25.0 - (max_after - max_before) * 35.0
+            score += v
+            parts["density"] = v
+            dens = {"entropy_before": round(ent_before, 6),
+                    "entropy_after": round(ent_after, 6),
+                    "max_share_before": round(max_before, 6),
+                    "max_share_after": round(max_after, 6)}
+            return score, parts, dens
+
+        def candidate(box: list[float], is_current: bool) -> dict:
+            s, parts, dens = score_box(box)
+            bcx = (box[0] + box[2]) / 2
+            return {
+                "bbox": ratio_box(box),
+                "center": [round(bcx / width, 6),
+                           round(((box[1] + box[3]) / 2) / height, 6)],
+                "score": round(s, 3),
+                "start_ok": bool(bcx >= cut_cx - 0.001 if rtl else bcx <= cut_cx + 0.001),
+                "current": is_current,
+                "density": dens,
+                "breakdown": {k: round(float(v), 6) for k, v in parts.items()},
+            }
+
+        cur_ok = hard_ok(cur)
+        cur_cand = candidate(cur, True)
+        cur_cand["hard_ok"] = bool(cur_ok)
+        found: list[dict] = []
+        feasible = 0
+        xs: list[float] = []
+        x = base[0]
+        while x + w <= base[2] + 0.001:
+            xs.append(min(x, base[2] - w))
+            x += step * width
+        if xs and abs(xs[-1] - (base[2] - w)) > 1e-9:
+            xs.append(base[2] - w)
+        ys: list[float] = []
+        y = base[1]
+        while y + h <= base[3] + 0.001:
+            ys.append(min(y, base[3] - h))
+            y += step * height
+        if ys and abs(ys[-1] - (base[3] - h)) > 1e-9:
+            ys.append(base[3] - h)
+        for yy in ys:
+            for xx in xs:
+                box = [xx, yy, xx + w, yy + h]
+                if not hard_ok(box):
+                    continue
+                feasible += 1
+                if units.same(box, cur, 1e-9):
+                    continue
+                found.append(candidate(box, False))
+        found.sort(key=lambda c: c["score"], reverse=True)
+        best_start_ok = next((c for c in found if c["start_ok"]), None)
+        picked: list[dict] = []
+        for c in found:
+            if len(picked) >= limit:
+                break
+            if all(math.hypot(c["center"][0] - p["center"][0],
+                              (c["center"][1] - p["center"][1]) * units.PAGE_ASPECT) >= 0.03
+                   for p in picked):
+                picked.append(c)
+        if len(picked) < limit:
+            for c in found:
+                if len(picked) >= limit:
+                    break
+                if c not in picked:
+                    picked.append(c)
+        out_texts.append({
+            "id": tid, "panel": n, "kind": kind, "speaker": speaker,
+            "size": [round(w / width, 6), round(h / height, 6)],
+            "cut": ratio_box(base),
+            "is_first_carrier": bool(is_first),
+            "current": cur_cand,
+            "feasible_count": feasible,
+            "best_start_ok": best_start_ok,
+            "candidates": picked,
+        })
+    return {
+        "page": page, "units": "ratio", "reading": reading, "step": step,
+        "rules": [
+            "inside its own cut", "no face overlap",
+            "body cover within the validator allowance (0 when include_soft)",
+            "not between two figures", "looking-room cover <= 10% of the carrier",
+            "not centred (narration-only cuts exempt)", "no overlap with other carriers",
+        ],
         "texts": out_texts,
     }
 

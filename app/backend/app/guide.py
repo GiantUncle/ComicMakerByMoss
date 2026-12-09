@@ -59,6 +59,8 @@ GUIDE = {
         "derive_tiers": "canvas tiers and their sizes",
         "pages_get": "one page artifact (conti, sheet, art, prompt) or all of them",
         "pages_free_space": "free x/y ranges where a carrier can sit inside its cut: faces, looking-room and the other texts are subtracted, and `start_ok` marks the ranges on the reading start side. Call this before placing or moving any text - never guess a bbox",
+        "pages_density": "channel-separated page density (image / lettering / sfx / all): each channel's exact union-area share in a 3x3 page partition, centroid, spread, entropy and fullest/emptiest cells. Evidence for page balance, not a pass/fail verdict - call it before moving figures or carriers to see which channel is crowded and which is empty",
+        "pages_place_candidates": "scored placements for a carrier at its current size: every position inside its cut passing the lettering hard rules (faces, bodies, looking room, centred, other carriers), ranked by reading-start side, previous/next-node and dialogue-sequence margins, speaker distance, text gap and density improvement, with the current box scored for comparison. Call this, pick a candidate, apply it with pages_put, then verify_run - never flip a box by eye",
         "bible_get": "the project's cast pool",
         "skills_list": "the shipped and edited skill documents",
         "skills_get_asset": "one skill document by path",
