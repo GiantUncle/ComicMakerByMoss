@@ -60,7 +60,8 @@ GUIDE = {
         "pages_get": "one page artifact (conti, sheet, art, prompt) or all of them",
         "pages_free_space": "free x/y ranges where a carrier can sit inside its cut: faces, looking-room and the other texts are subtracted, and `start_ok` marks the ranges on the reading start side. Call this before placing or moving any text - never guess a bbox",
         "pages_density": "channel-separated page density (image / lettering / sfx / all): each channel's exact union-area share in a 3x3 page partition, centroid, spread, entropy and fullest/emptiest cells. Evidence for page balance, not a pass/fail verdict - call it before moving figures or carriers to see which channel is crowded and which is empty",
-        "pages_place_candidates": "scored placements for a carrier at its current size: every position inside its cut passing the lettering hard rules (faces, bodies, looking room, centred, other carriers), ranked by reading-start side, previous/next-node and dialogue-sequence margins, speaker distance, text gap and density improvement, with the current box scored for comparison. Call this, pick a candidate, apply it with pages_put, then verify_run - never flip a box by eye",
+        "pages_place_candidates": "scored placements for a carrier at its current size: every position inside its cut passing the lettering hard rules (faces, bodies, looking room, centred, other carriers), ranked by reading-start side, previous/next-node and dialogue-sequence margins, speaker distance, text gap and density improvement, with the current box scored for comparison. A candidate is a shortlist, not an order: simulate it with pages_try_move before applying - never flip a box by eye",
+        "pages_try_move": "simulate moving one carrier to a candidate bbox (page ratios 'x1,y1,x2,y2') WITHOUT writing anything: returns episode error/warning totals before and after plus the fixed/new error keys. Use it to choose among candidates - apply only a move that reduces errors and adds none, then pages_put and verify_run",
         "bible_get": "the project's cast pool",
         "skills_list": "the shipped and edited skill documents",
         "skills_get_asset": "one skill document by path",
@@ -128,8 +129,49 @@ GUIDE = {
         "core": "layout, lettering, flow, composition, objects, captions.",
         "issue": "level, code, page, domain, where, message, plus why/status/fix_short on errors.",
         "crash": "verify.checker-failed is an error; never treat a failed checker as clean or 0/0.",
-        "loop": "verify_run -> issues_explain -> fix options in order -> rerun the stage -> verify_run. Never change a checker, a threshold or the catalog to pass.",
+        "loop": "verify_run -> issues_explain -> fix options in order -> (carrier move: pages_density + pages_place_candidates + pages_try_move) -> rerun the stage -> verify_run. Never change a checker, a threshold or the catalog to pass.",
         "status": "fixed = a tool path exists; unsatisfiable = report conflict.rules/choices to the human; unmapped = no catalogue entry; judged = warning, report the standard and never invent content.",
+    },
+    "fixing_errors": {
+        "principle": (
+            "Zero errors is the target, not an aspiration. When a page will not "
+            "reach zero, suspect the search and the tooling FIRST - a missing "
+            "candidate, an untried coupled variable, a simulation nobody ran - "
+            "before suspecting the page. Report unsatisfiable only with the "
+            "searched space stated: which variables were tried, which candidates "
+            "the validator rejected, and which two rules remained in conflict."
+        ),
+        "fixed": [
+            "source words, speakers and source narration lines: never invent, delete or rewrite dialogue or narration to pass a check (splitting a line across balloons is presentation, changing the words is not)",
+            "a single sentence is never torn across balloons: chain splits only after a sentence end (. ? ! …)",
+            "at most 3 spoken balloons (dialogue/thought/shout) per cut; carriers readable at the page type size - split, rewrap or enlarge the cut instead of shrinking type",
+            "one layout per episode and no near-duplicate composition; catalog bases are never edited; a focus panel leads the fair share only within the layout policy cap",
+            "the novel source file under episodes/<ep>/source/ is read-only",
+        ],
+        "free_variables": [
+            "lettering: bbox position and size, rewrap width and line breaks, chain-splitting at sentence ends, narration placement (including dialogue-free cuts), SFX placement, carrier order via beats (figures and 'text' tokens in reading order)",
+            "figures: slot (left/center/right), crop/shot size, facing/eyeline, anchor_of, depth - these move the exact head/body boxes the checker uses, so a balloon problem is often a figure-placement problem seen from the other side",
+            "reading structure: beats order, dialogue order (boxes must read in the conti's order), cut reorder (pages_reorder_cut renumbers refs and clears the layout for re-picking)",
+            "layout: catalog base choice plus continuous resizing - layout.weights and focus_share within policy caps - and orientation/mode; the base is not the geometry",
+            "conti structure within the approved plan and the project panel range: merge or split a cut, move a narration or dialogue beat to another cut (stages_retake / pages_put), keeping every source beat covered exactly once",
+        ],
+        "misconceptions_never": [
+            "NEVER treat total dialogue length as a fixed capacity: characters are fixed, presentation is not - split at sentence ends, rewrap, distribute across balloons/cuts, or enlarge the cut with layout weights",
+            "NEVER treat a text-only move as the whole fix space: most flow errors are coupled to figure slot/size, beats order or the neighbouring cut - widen the variables before concluding",
+            "NEVER call two rules 'in conflict' while neighbouring entities are frozen: start-side vs repeated-rhythm, for example, dissolves by moving a figure slot, changing a shot size, or staggering heights (flat)",
+            "NEVER treat a catalog base layout as fixed geometry: weights/focus_share resize it continuously within policy caps, and cut reorder changes which beat owns the large panel",
+            "NEVER apply a scored candidate blindly: simulate with pages_try_move (or apply + verify_run) and keep only moves that reduce errors and add none",
+            "NEVER declare unsatisfiable from a greedy pass: one failed candidate is evidence about that candidate, not about the page",
+        ],
+        "loop": [
+            "1. verify_run + issues_explain for the page: read why/evidence, not just the code.",
+            "2. pages_density: see which channel (image/lettering/sfx) is crowded or empty before moving anything.",
+            "3. pages_place_candidates for the carrier(s): shortlist only. For start-side errors take best_start_ok; if none exists, the fix is not a move - rewrap/split, move the figure, or change the cut/layout.",
+            "4. pages_try_move each shortlisted candidate: keep the best that lowers errors and adds none. A negative-score candidate that still creates errors is a rejection, not a compromise.",
+            "5. pages_put the winning edit (bbox and bbox_ratio together), rerun the named stage if the fix says so, then verify_run the episode.",
+            "6. If no candidate passes, widen in this order: figure slot/crop/facing -> beats order -> balloon split/rewrap -> narration placement -> layout weights/focus_share or retemplate -> cut reorder -> conti retake within the panel range.",
+            "7. Only after that space is tried, report unsatisfiable with the searched space and the conflicting rules. Never change a checker, threshold or catalog to silence an error.",
+        ],
     },
     "watch": {
         "projects_events": "the project's live feed (SSE): stage start/end and every write, by the UI or an agent",
@@ -167,6 +209,8 @@ GUIDE = {
         "layout policy: horizontal-three needs a 4-page gap and at most 3 per 20 pages, adjacent identical is an error, diagonal pages at most 1 per 20, and five panels is the most common count in a 20+ page plan",
         "conti-first: the conti owns the page break, the cuts, page_type, rhythm, focus_cuts and each cut's shape; the page plan is derived from the conti and may not carry template_suggestion/panel_target; the layout stage fits panels to the conti's shapes and never chooses the story",
         "failures are reported, never silently auto-adjusted",
+        "zero errors is the target: when a page will not reach it, suspect the search/tooling first (untried coupled variable, un-simulated candidate), and call a page unsatisfiable only with the searched space stated (guide.fixing_errors)",
+        "a candidate is a shortlist, not an instruction: simulate with pages_try_move and keep only moves that reduce errors and add none; a text-only move is never the whole fix space - figure slot/size, beats, split/rewrap, narration placement, layout weights and cut order are all in play",
     ],
     "lettering_load": {
         "what": "How much lettering a page carries. This is a measured STANDARD, not a gate. A silent page — a sneak, a walk, an empty room — may carry zero balloons. Every check below is a WARNING, never an error: it reports the count and the reference band so the author decides, and a warning is never 'fixed' by inventing dialogue the source does not have.",

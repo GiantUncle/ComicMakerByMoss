@@ -18,6 +18,9 @@ NEVER = [
     "change a checker or a threshold to make the issue disappear",
     "add or edit a catalog layout to fit a page",
     "invent dialogue the source does not have",
+    "declare a page unsatisfiable before trying the coupled variables: figure slot/crop/facing, balloon split at sentence ends / rewrap, narration placement, beats order, cut reorder, layout weights/focus_share within policy caps",
+    "apply a scored placement candidate blindly: simulate it (pages_try_move) or apply + verify, and keep only moves that reduce errors and add none",
+    "treat neighbouring entities as frozen and call the resulting trade-off a rule conflict",
 ]
 
 # ------------------------------------------------------------------ fixes

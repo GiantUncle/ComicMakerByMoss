@@ -580,10 +580,11 @@ WORKFLOW = """\
 2. issues_explain {slug, ep, codes?, pages?} - 각 오류의 why/evidence/fix.
 3. fix.options를 순서대로 실행한다 (tool + args + edit).
    - pages_put은 conti 전체를 쓰는 도구다. edit에 적힌 필드만 바꾼다.
-   - 캐리어 bbox를 옮기기 전에 pages_place_candidates로 규칙을 통과하는 후보를 받아라. 시작쪽 오류면 best_start_ok를, 그 외에는 점수 상위 후보를 pages_put에 적용하고, 후보가 없거나 점수가 음수이면 억지로 옮기지 마라.
+   - 캐리어 bbox를 옮기기 전에 pages_place_candidates로 규칙을 통과하는 후보를 받아라. 시작쪽 오류면 best_start_ok를, 그 외에는 점수 상위 후보를 pages_try_move로 시뮬레이션해 오류가 줄고 새 오류가 없는 것만 pages_put으로 적용하라. 후보가 없거나 점수가 음수이면 억지로 옮기지 마라.
    - 균형/밀도 판단 전에는 pages_density로 그림·글자 채널을 따로 확인해라. 한 채널만 몰린 페이지에 다른 채널을 옮기는 것은 답이 아니다.
+   - 글자 이동만으로 안 풀리면 결합 변수를 넓혀라: 인물 슬롯/크기/시선, beats 순서, 문장 끝 분리(chain)·재줄바꿈, 내레이션 배치, 레이아웃 weights/focus_share, 컷 순서. 이웃을 얼려둔 채 두 규칙을 상충이라고 부르지 마라.
    - layout은 pages_relayout → stages_retemplate → pages_reorder_cut 순서.
-4. status가 unsatisfiable/conflict이면 고치지 말고 사람에게 선택지를 보고한다.
+4. 위 공간을 탐색한 뒤에도 풀리지 않을 때만 status가 unsatisfiable/conflict라고 보고하고, 탐색한 변수와 상충하는 규칙을 명시해 사람에게 선택지를 보고한다. 못 풀리면 우선 탐색/도구 부족을 의심한다.
 5. 수정한 페이지의 스테이지를 다시 돌린 뒤 verify_run으로 재검증한다.
    - 오류를 없애기 위해 검사기/임계값/카탈로그를 바꾸지 않는다.
    - 경고는 판단 기준이며, 대사를 지어내 경고를 없애지 않는다.

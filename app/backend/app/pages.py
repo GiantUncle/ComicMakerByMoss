@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -461,8 +464,9 @@ def place_candidates(slug: str, ep: str, page: int,
     nodes in the cut's reading chain and in the dialogue sequence, distance
     to the speaker, nearest-carrier gap, and the change in the text channel's
     3x3 density (entropy and fullest cell). Returns the best few, spread out,
-    with the current box scored for comparison. Read-only: apply a winner with
-    pages_put, then verify.
+    with the current box scored for comparison. A candidate is a shortlist,
+    not an instruction: simulate it with pages_try_move (or apply + verify)
+    and keep only a winner that reduces errors and adds none.
     """
     if not (0 < float(step) <= 0.1):
         raise HTTPException(400, "step is a page ratio (e.g. 0.008), not a pixel count")
@@ -848,6 +852,77 @@ def place_candidates(slug: str, ep: str, page: int,
             "not centred (narration-only cuts exempt)", "no overlap with other carriers",
         ],
         "texts": out_texts,
+    }
+
+
+@router.get("/pages/{page}/try-move", operation_id="pages_try_move")
+def try_move(slug: str, ep: str, page: int, text_id: str, bbox: str) -> dict:
+    """Simulate moving one carrier to `bbox` ('x1,y1,x2,y2' page ratios).
+
+    Writes nothing: copies the project to a temporary directory, applies the
+    move there (bbox and bbox_ratio together), and runs the full episode
+    validator on both versions. Returns error/warning totals before and
+    after plus the fixed/new error keys, so a candidate from
+    pages_place_candidates can be chosen by evidence instead of hope.
+    Keep a move only when it reduces errors and adds none; then apply the
+    same bbox with pages_put and re-verify.
+    """
+    root = _root(slug)
+    conti_path = _artifact(root, ep, page, "conti")
+    if not conti_path.is_file():
+        raise HTTPException(404, f"no conti for page {page}")
+    try:
+        parts = [float(v) for v in str(bbox).split(",")]
+    except ValueError:
+        raise HTTPException(400, "bbox must be 'x1,y1,x2,y2' page ratios in 0..1")
+    if len(parts) != 4 or not (0.0 <= parts[0] < parts[2] <= 1.0
+                               and 0.0 <= parts[1] < parts[3] <= 1.0):
+        raise HTTPException(400, "bbox must be 'x1,y1,x2,y2' page ratios in 0..1")
+    new_box = [round(v, 6) for v in parts]
+    conti = json.loads(conti_path.read_text(encoding="utf-8"))
+    if not any(str(t.get("id")) == text_id for t in conti.get("texts") or []):
+        raise HTTPException(404, f"no text {text_id!r} on page {page}")
+
+    from .validation import episode as episode_validation
+
+    def summarise(issues: list[dict]) -> dict:
+        errs = [i for i in issues if i.get("level") == "error"]
+        keys = {(str(i.get("code")), str(i.get("where"))) for i in errs}
+        return {"errors": len(errs), "warnings": len(issues) - len(errs), "keys": keys}
+
+    before = summarise(episode_validation.check(slug, ep, root=root))
+    tmp_parent = Path(tempfile.mkdtemp(prefix="comicmaker-try-"))
+    try:
+        tmp_root = tmp_parent / slug
+        shutil.copytree(root, tmp_root)
+        tmp_conti = _artifact(tmp_root, ep, page, "conti")
+        sim = json.loads(tmp_conti.read_text(encoding="utf-8"))
+        for t in sim.get("texts") or []:
+            if str(t.get("id")) == text_id:
+                t["bbox"] = new_box
+                t["bbox_ratio"] = new_box
+        tmp_conti.write_text(json.dumps(sim, ensure_ascii=False, indent=1),
+                             encoding="utf-8")
+        after = summarise(episode_validation.check(slug, ep, root=tmp_root))
+    finally:
+        shutil.rmtree(tmp_parent, ignore_errors=True)
+
+    fixed = sorted(before["keys"] - after["keys"])
+    new = sorted(after["keys"] - before["keys"])
+    if after["errors"] < before["errors"] and not new:
+        verdict = "improves"
+    elif after["errors"] > before["errors"] or new:
+        verdict = "reject"
+    else:
+        verdict = "neutral"
+    return {
+        "page": page, "text_id": text_id, "bbox": new_box,
+        "before": {"errors": before["errors"], "warnings": before["warnings"]},
+        "after": {"errors": after["errors"], "warnings": after["warnings"]},
+        "delta_errors": after["errors"] - before["errors"],
+        "fixed": [{"code": c, "where": w} for c, w in fixed],
+        "new": [{"code": c, "where": w} for c, w in new],
+        "verdict": verdict,
     }
 
 
