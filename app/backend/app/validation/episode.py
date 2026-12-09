@@ -126,7 +126,6 @@ def check(slug: str, ep: str, root: Path | None = None) -> list[dict]:
             for p in shape_problems(layout, conti.get("split")):
                 issues.append(validate.issue("error", "layout.wrong-shape", where, p))
         mapping = build.assign_panels(conti, project)
-        pw, ph = mapping["width"], mapping["height"]
         boxes = [p["bbox"] for p in mapping.get("panels", [])]
         areas = [float((b[2] - b[0]) * (b[3] - b[1])) for b in boxes]
         total = sum(areas) or 1.0
@@ -194,7 +193,7 @@ def check(slug: str, ep: str, root: Path | None = None) -> list[dict]:
             cut_box = mapping["assigned"][focus_n].get("bbox")
             biggest = max((area(p["bbox"]) for p in mapping.get("panels", [])),
                           default=0.0)
-            if cut_box and area(cut_box) < biggest - 1.0:
+            if cut_box and area(cut_box) < biggest - 1e-6:
                 issues.append(validate.issue(
                     "error", "layout.focus-not-largest", where,
                     f"the cut with the most dialogue is panel {focus_n}, but its "

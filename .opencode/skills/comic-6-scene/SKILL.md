@@ -28,7 +28,7 @@ Return exactly one object and nothing else:
     {
       "page": 1,
       "scene": "<the whole frame drawn in words>",
-      "frame_bbox": [x1, y1, x2, y2],
+      "frame_bbox": [x1, y1, x2, y2],   // page ratio, every value 0..1
       "style": "<one line: medium, palette, light, mood, subject count>",
       "characters": ["<every character id drawn on this page, lead first>"],
       "label": "character",
@@ -40,7 +40,7 @@ Return exactly one object and nothing else:
           "lines": { "ko": ["…"], "en": ["…"], "ja": ["…"] },
           "bubble": "round",           // round | jagged | rect | oval | none | solid
           "tail": "<character id or null>",
-          "bbox": [x1, y1, x2, y2],
+          "bbox": [x1, y1, x2, y2],   // page ratio, every value 0..1
           "vertical": false
         }
       ]
@@ -138,33 +138,34 @@ One `texts` entry per spoken line, narration or SFX.
 - Keep a line to ~2 lines of ~28 characters. **Author `ko`, `en`, `ja`
   together** — the same number of lines in each, written in parallel, never
   translated.
-- **Every `bbox` stays inside the canvas** (`0 ≤ x1 < x2 ≤ W`, `0 ≤ y1 < y2 ≤ H`).
-  A box that leaves the canvas is clipped. Keep a balloon clear of any other
-  figure's head.
+- **Every `bbox` is a page ratio and stays inside the page**
+  (`0 ≤ x1 < x2 ≤ 1`, `0 ≤ y1 < y2 ≤ 1`). The centre of the page is `(0.5, 0.5)`.
+  A box that leaves 0..1 is clipped. Keep a balloon clear of any other figure's
+  head.
 
 ## 5. Rules that are not negotiable
 
 - One frame a page; no panels, no layout, no template.
-- `frame_bbox` keeps about a **5% margin** from the canvas edge
-  (`prompt-formats.md` §2) — on a 992×1408 page, roughly x 48..944, y 70..1338,
-  rounded to multiples of 16. Do not run the box edge-to-edge.
+- `frame_bbox` keeps about a **5% margin** from the page edge
+  (`prompt-formats.md` §2) — roughly x 0.048..0.952, y 0.05..0.95. Do not run
+  the box edge-to-edge.
 - `characters` lists every figure the frame draws, lead first — no one left off,
   no one added who is not on the page.
 - Camera stays roughly still across the block: a small change frame to frame,
   not a new scene (`twitter-comic.md` §2).
 - Described, not named; no coordinates in `scene`; no instructions to the model
   ("draw", "add a balloon").
-- All three languages, equal line counts, boxes inside the canvas.
+- All three languages, equal line counts, boxes inside 0..1.
 
 ## 6. Before you return — self-check (`authoring-spec.md` §14)
 
 For each page: is there a framing sentence, a placement sentence, a light
 sentence, an expression sentence? Is every figure either the anchor (descriptor
 appended by the build) or described by its anchors in `scene`? Is every text box
-inside the canvas? One frame only?
+inside 0..1? One frame only?
 
 ## Done when
 
 - One `page-NNN.scene.json` per page of the block.
 - Each scene has a non-empty `scene` (80–150 words), a `style` line, an
-  `anchor_of`, and three-language lettering with boxes inside the canvas.
+  `anchor_of`, and three-language lettering with page-ratio boxes inside 0..1.

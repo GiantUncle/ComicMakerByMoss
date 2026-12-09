@@ -125,19 +125,33 @@ def _purposes(panel: dict, has_text: bool, is_largest: bool, is_last: bool) -> l
     return tags
 
 
-def _figure_boxes(cut: dict, box: list[float]) -> list[dict]:
+def _figure_boxes(cut: dict, box: list[float], width: float, height: float,
+                  reading: str = "rtl") -> list[dict]:
     """Who stands where in the cut - from the cut's own shot and eyeline.
 
-    Left to right is decided by where the subject looks (looking room), how
-    much body is in frame by the shot. The body may overflow the panel: the
-    panel crops it, which is what makes a close-up a close-up.
+    `compose.figure_slots` works in page ratios; the preview is pixels, so the
+    cut is converted in and the slots are converted back out.
     """
     from ..stages import compose
 
-    return compose.figure_slots(cut, box)
+    w = float(width) or 1.0
+    h = float(height) or 1.0
+    rbox = [float(box[0]) / w, float(box[1]) / h,
+            float(box[2]) / w, float(box[3]) / h]
+    slots = compose.figure_slots(cut, rbox, reading)
+    out: list[dict] = []
+    for s in slots:
+        q = dict(s)
+        q["x"] = float(s["x"]) * w
+        q["y"] = float(s["y"]) * h
+        q["w"] = float(s["w"]) * w
+        q["h"] = float(s["h"]) * h
+        out.append(q)
+    return out
 
 
-def panel_meta(model: dict[str, Any], conti: dict[str, Any]) -> list[dict[str, Any]]:
+def panel_meta(model: dict[str, Any], conti: dict[str, Any],
+               reading: str | None = None) -> list[dict[str, Any]]:
     """Pair the drawn panel boxes with the conti's cuts, cut by cut."""
     shapes = [s for s in model.get("shapes", []) if s.get("kind") == "panel"]
     by_n = {int(p.get("n", 0)): p for p in conti.get("panels", [])}
@@ -174,7 +188,12 @@ def panel_meta(model: dict[str, Any], conti: dict[str, Any]) -> list[dict[str, A
             "object_at": cut.get("object_at", ""),
             "purposes": tags,
             "eyeline": cut.get("eyeline") or {},
-            "figures": _figure_boxes(cut, bbox),
+            "figures": _figure_boxes(
+                cut, bbox,
+                float(model.get("width") or 1),
+                float(model.get("height") or 1),
+                str(reading or (conti.get("layout") or {}).get("reading") or "rtl"),
+            ),
             # the cut's own order of what the reader meets: a figure id, or
             # "text" for the next lettering item in its stored order
             "beats": [str(b) for b in cut.get("beats") or [] if isinstance(b, str)],

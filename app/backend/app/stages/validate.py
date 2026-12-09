@@ -21,6 +21,7 @@ import re
 from typing import Any
 
 from ..validation.issues import (
+    OVERLAP_ABS as _OVERLAP_ABS,
     area as _area,
     errors,
     is_inset as _is_inset,
@@ -35,8 +36,8 @@ from ..validation.layout import (
     near as _near_vec,
     panel_size_issues as _panel_size_issues,
     focus_shape_problems as _focus_shape_problems,
-    tier_size as _tier_size,
 )
+from .. import units
 from . import build
 
 LABELS = ("object", "character", "text", "panel", "subject")
@@ -113,7 +114,9 @@ def _check_bbox(box: Any, width: int, height: int) -> str | None:
     if not (x1 < x2 and y1 < y2):
         return "bbox must have positive width and height"
     if not (0 <= x1 and 0 <= y1 and x2 <= width and y2 <= height):
-        return f"bbox {box} escapes the {width}x{height} canvas"
+        space = "page (0..1)" if (width, height) == (1.0, 1.0) \
+            else f"{width}x{height} canvas"
+        return f"bbox {box} escapes the {space}"
     return None
 
 
@@ -194,7 +197,8 @@ def _check_items(
             ib, pb = panels[b]
             if non_rect(pa) or non_rect(pb):
                 continue
-            if _overlaps_matter(pa["bbox"], pb["bbox"]) and not _is_inset(pa["bbox"], pb["bbox"]):
+            if _overlaps_matter(pa["bbox"], pb["bbox"],
+                                _OVERLAP_ABS) and not _is_inset(pa["bbox"], pb["bbox"]):
                 pct = _overlap(pa["bbox"], pb["bbox"]) / min(_area(pa["bbox"]), _area(pb["bbox"])) * 100
                 out.append(issue("error", "panels.overlap", f"items[{ia}]∩items[{ib}]",
                                  f"panel boxes overlap by {pct:.0f}% — コマ must never overlap. "
@@ -208,7 +212,7 @@ def _check_items(
         for b in range(a + 1, len(lettering)):
             ia, ta = lettering[a]
             ib, tb = lettering[b]
-            if _overlaps_matter(ta["bbox"], tb["bbox"]):
+            if _overlaps_matter(ta["bbox"], tb["bbox"], _OVERLAP_ABS):
                 pct = _overlap(ta["bbox"], tb["bbox"]) / max(
                     1.0, min(_area(ta["bbox"]), _area(tb["bbox"]))) * 100
                 out.append(issue("error", "texts.overlap", f"items[{ia}]∩items[{ib}]",
@@ -296,7 +300,10 @@ def validate_draft(draft: dict, project: dict | None = None) -> list[dict]:
     items = draft.get("items")
     if not isinstance(items, list) or not items:
         return out + [issue("error", "items.empty", "draft", "items must be a nonempty array")]
-    out += _check_items(items, width, height, project, compiled=False)
+    # the draft stores page ratios; the prompt check measures the canvas pixels
+    metric = build.draft_px(draft)
+    out += _check_items(metric.get("items", items), width, height, project,
+                        compiled=False)
     return out
 
 
@@ -363,12 +370,12 @@ def validate_prompt(prompt: dict, width: int, height: int, project: dict | None 
 
 
 # -------------------------------------------------------------------- conti
-def _panel_size_problems(panels: list[dict], width: int, height: int,
+def _panel_size_problems(panels: list[dict],
                          focus_cuts: list[int] | None = None,
                          policy: dict | None = None) -> list[str]:
     """The messages of the shared layout geometry rule."""
     return [message for _, message in _panel_size_issues(
-        panels, width, height, focus_cuts, policy)]
+        panels, focus_cuts, policy)]
 
 
 def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> list[dict]:
@@ -408,7 +415,7 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
     layout = conti.get("layout") or {}
     tier = layout.get("size_tier") or project.get("canvas", {}).get("tier", "M")
     policy = build.layout_policy(project)
-    size = _tier_size(tier)
+    size = units.TIER_SIZES.get(tier)
     if size is None:
         out.append(issue("error", "conti.bad-tier", where, f"unknown size tier {tier!r}"))
     if layout.get("reading") not in ("rtl", "ltr"):
@@ -416,7 +423,9 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
 
     panels = conti.get("panels")
     if not isinstance(panels, list) or not panels:
-        return out + [issue("error", "conti.no-panels", where, "panels must be a nonempty array")]
+        out.append(issue("error", "conti.no-panels", where,
+                         "panels must be a nonempty array"))
+        panels = []
 
     if require_layout:
         template_id = layout.get("template_id")
@@ -442,9 +451,9 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
                     single_focus, policy)
             except Exception:
                 real = []
-            if real and size:
+            if real:
                 for problem in _panel_size_problems(
-                        real, size[0], size[1], focus_list, policy):
+                        real, focus_list, policy):
                     out.append(issue("error", "layout.panel-too-small", where, problem))
 
     lo = project.get("panels", {}).get("min", 1)
@@ -458,6 +467,10 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
     for i, panel in enumerate(panels):
         pw = f"{where}/panels[{i}]"
         n = panel.get("n")
+        if not isinstance(n, int):
+            out.append(issue("error", "conti.panel-no-n", pw,
+                             "panel needs an integer n"))
+            n = i + 1
         panel_numbers.add(n)
         if not str(panel.get("beat", "")).strip():
             out.append(issue("error", "conti.panel-no-beat", pw, "panel beat is empty"))
@@ -553,10 +566,10 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
                 "the text has no bbox — the conti author places it; it is "
                 "never auto-filled"))
         elif size is not None:
-            err = _check_bbox(box, size[0], size[1])
+            err = _check_bbox(box, 1.0, 1.0)
             if err:
                 out.append(issue("error", "conti.text-box-off-canvas", tw,
-                                 f"{err} — move the whole box inside the canvas"))
+                                 f"{err} — move the whole box inside the page"))
         if isinstance(box, list) and len(box) == 4:
             bw = float(box[2]) - float(box[0])
             bh = float(box[3]) - float(box[1])
@@ -565,16 +578,17 @@ def validate_conti(conti: dict, project: dict, require_layout: bool = True) -> l
             kind = str(text.get("kind") or "")
             if (bw > 0 and bh > 0 and kind not in ("sfx", "sign", "title")):
                 vertical = bool(text.get("vertical"))
-                if vertical and bh <= bw:
+                phys_h = bh * units.PAGE_ASPECT
+                if vertical and phys_h <= bw:
                     out.append(issue(
                         "error", "text.bad-orientation", tw,
-                        f"vertical text in a {bw:.0f}x{bh:.0f} box — a vertical "
-                        "balloon is taller than wide"))
-                elif not vertical and bw <= bh:
+                        f"vertical text in a {bw:.3f}x{bh:.3f} (page ratio) box "
+                        "— a vertical balloon is taller than wide"))
+                elif not vertical and bw <= phys_h:
                     out.append(issue(
                         "error", "text.bad-orientation", tw,
-                        f"horizontal text in a {bw:.0f}x{bh:.0f} box — a "
-                        "horizontal balloon is wider than tall; move it to a "
+                        f"horizontal text in a {bw:.3f}x{bh:.3f} (page ratio) box "
+                        "— a horizontal balloon is wider than tall; move it to a "
                         "band that has the width, never stand it on end"))
 
     # --- lettering density -------------------------------------------------
@@ -1234,15 +1248,12 @@ def validate_comic_scene(scene: dict, project: dict | None = None) -> list[dict]
         out.append(issue("warning", "comic-scene.no-style", where,
                          "no per-page style line — the summary will carry the project style"))
 
-    tier = project.get("canvas", {}).get("tier", "M") if project else "M"
-    size = _tier_size(tier)
-
     box = scene.get("frame_bbox")
     if box is not None:
-        err = _check_bbox(box, *size) if size else None
+        err = _check_bbox(box, 1.0, 1.0)
         if err:
             out.append(issue("error", "comic-scene.frame-off-canvas", where,
-                             f"frame_bbox: {err}"))
+                             f"frame_bbox (page ratio): {err}"))
 
     texts = scene.get("texts", [])
     if not isinstance(texts, list):
@@ -1276,12 +1287,13 @@ def validate_comic_scene(scene: dict, project: dict | None = None) -> list[dict]
                              f"line counts differ across languages {lengths}"))
         box = text.get("bbox")
         if box is None:
-            out.append(issue("warning", "comic-scene.no-text-box", tw,
-                             "no bbox — the build will place this line in the frame"))
-        elif size is not None:
-            err = _check_bbox(box, size[0], size[1])
+            out.append(issue("error", "comic-scene.no-text-box", tw,
+                             "no bbox — every line declares its own page-ratio box"))
+        else:
+            err = _check_bbox(box, 1.0, 1.0)
             if err:
-                out.append(issue("error", "comic-scene.text-box-off-canvas", tw, err))
+                out.append(issue("error", "comic-scene.text-box-off-canvas", tw,
+                                 f"{err} (page ratio)"))
     return out
 
 

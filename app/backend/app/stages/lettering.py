@@ -24,21 +24,30 @@ import json
 import re
 from pathlib import Path
 
-from .. import history, projects
+from .. import history, projects, units
 from . import build, compose
 
 LANGS = ("ko", "en", "ja")
 KIND_RANK = {"narration": 0, "sfx": 1, "thought": 2, "dialogue": 3}
-# the smallest type the page may carry: the validator's floor for a canvas is
-# ~10.08, so 10.1 is the last size that is still "readable" by the rules.
-FLOOR = 10.1
+# the smallest type the page may carry, as a share of the page WIDTH (the
+# validator's floor is ~10px on the M tier; type is a width measure because it
+# wraps against the box width)
+FLOOR = 10.1 / 992.0
 # below this the type is seriously small: the balloon is split rather than
 # squeezed, so the reader can still read the page
-READ_MIN = 12.0
+READ_MIN = 12.0 / 992.0
 MAX_CARRIERS = 3
 # how narrow a carrier may be made so it can hug a side instead of filling
 # the cut's middle column
 NARROWS = (1.0, 0.72, 0.52)
+# one readable gap between two carriers, as a page ratio on the y axis
+GAP = 12.0 / 1408.0
+
+
+def _font_of(t: dict, default: float) -> float:
+    """The text's type size as a page-width ratio, tolerating a legacy px value."""
+    value = float(t.get("font") or default)
+    return units.font_ratio(value, 992.0) if value > 1.0 else value
 
 
 def flatten(t: dict) -> dict[str, str]:
@@ -136,7 +145,7 @@ def acceptance(base: list[float], taken: list[list[float]], box: list[int],
     # a sound effect is drawn on the art, so it may cross a face
     if kind != "sfx" and any(compose._overlap(box, hb) > 0 for hb in faces):
         return False
-    carea = max(1.0, compose._area(base))
+    carea = max(1e-9, compose._area(base))
     if compose._area(box) / carea > 0.40:
         return False
     if (sum(compose._area(q) for q in taken) + compose._area(box)) / carea > 0.55:
@@ -156,7 +165,7 @@ def acceptance(base: list[float], taken: list[list[float]], box: list[int],
     # the looking room stays open: a carrier at face height on the side a
     # figure gazes into reads as blocking the view
     if kind != "sfx":
-        barea = max(1.0, compose._area(box))
+        barea = max(1e-9, compose._area(box))
         for f in figures or []:
             look = str(f.get("facing") or "")
             if look not in ("left", "right"):
@@ -210,7 +219,7 @@ def try_group(group: list[dict], base: list[float], figures: list[dict],
                     a, b = trial[ida][1], trial[idb][1]
                     gx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
                     gy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
-                    if (gx + gy < 12.0
+                    if (gx / units.PAGE_ASPECT + gy < GAP
                             and re.sub(r"-\d+$", "", ida) != re.sub(r"-\d+$", "", idb)):
                         clean = False
                     if gx == 0 and gy == 0 and "sfx" in (kinds[ida], kinds[idb]):
@@ -233,7 +242,8 @@ def fallback_group(group: list[dict], base: list[float], figures: list[dict],
     chosen: dict[str, tuple[float, list[int], float]] = {}
     taken: list[list[float]] = []
     px, py, px2, py2 = [float(v) for v in base]
-    m = max(14.0, (py2 - py) * 0.025)
+    m = max(14.0 / 1408.0, (py2 - py) * 0.025)
+    mx = m * units.PAGE_ASPECT
     y = py + m
     for t in group:
         flat_by_lang = flatten(t)
@@ -244,16 +254,16 @@ def fallback_group(group: list[dict], base: list[float], figures: list[dict],
         w, h, usable = compose.fit_size(
             base, variants, kind, font, str(t.get("bubble") or "round"))
         if w <= 0:
-            w = min(px2 - px - m * 2, font * 10)
-            h = min(py2 - py - m * 2, font * 3)
+            w = min(px2 - px - mx * 2, font * 10)
+            h = min(py2 - py - m * 2, font * 3 / units.PAGE_ASPECT)
         box = compose.place_box(
             base, figures, w, h, kind, reading, taken, t.get("speaker") or None)
         if box is None:
-            x1 = px + m if reading != "ltr" else px2 - m - w
-            box = [round(x1), round(y), round(x1 + w), round(y + h)]
+            x1 = px + mx if reading != "ltr" else px2 - mx - w
+            box = [round(x1, 6), round(y, 6), round(x1 + w, 6), round(y + h, 6)]
         taken.append(box)
-        y = box[3] + max(12.0, font * 0.5)
-        chosen[str(t.get("id"))] = (float(t.get("font") or font), box, usable)
+        y = box[3] + max(GAP, font * 0.5 / units.PAGE_ASPECT)
+        chosen[str(t.get("id"))] = (_font_of(t, font), box, usable)
     return chosen
 
 
@@ -273,8 +283,9 @@ def settle(chosen: dict[str, tuple[float, list[int], float]],
     """
     px, py, px2, py2 = [float(v) for v in base]
     fx, fy, fx2, fy2 = [float(v) for v in (frame or base)]
-    pw, ph = max(1.0, px2 - px), max(1.0, py2 - py)
-    m = max(14.0, ph * 0.025)
+    pw, ph = max(1e-6, px2 - px), max(1e-6, py2 - py)
+    m = max(14.0 / 1408.0, ph * 0.025)
+    mx = m * units.PAGE_ASPECT
     faces = [compose.head_box(f) for f in figures]
     look = str((figures[0] if figures else {}).get("facing") or "")
     if look == "right":
@@ -301,8 +312,8 @@ def settle(chosen: dict[str, tuple[float, list[int], float]],
             # checker judges centring against the inset content box, so a box
             # that ends exactly at the content edge can still read as centred.
             # A balloon may straddle the border; the page canvas is the limit.
-            lean = 32.0
-            x = (fx + m - lean) if side == "left" else (fx2 - m - w + lean)
+            lean = 0.032
+            x = (fx + mx - lean) if side == "left" else (fx2 - mx - w + lean)
             x = max(fx - w * 0.35, min(x, fx2 - w + w * 0.35))
             y = cursor[side]
             b = [x, y, x + w, y + h]
@@ -312,8 +323,8 @@ def settle(chosen: dict[str, tuple[float, list[int], float]],
                 hits = overlaps_face(b)
                 if not hits:
                     break
-                below = max(hb[3] for hb in hits) + 12.0
-                above = min(hb[1] for hb in hits) - 12.0 - h
+                below = max(hb[3] for hb in hits) + GAP
+                above = min(hb[1] for hb in hits) - GAP - h
                 below_box = [x, below, x + w, below + h]
                 blocked = any(compose._overlap(below_box, q) > 0 for _, q in placed)
                 if below + h <= fy2 - m + h * 0.2 and not blocked:
@@ -331,8 +342,8 @@ def settle(chosen: dict[str, tuple[float, list[int], float]],
                         continue
                     gx = max(0.0, max(b[0], q[0]) - min(b[2], q[2]))
                     gy = max(0.0, max(b[1], q[1]) - min(b[3], q[3]))
-                    if gx + gy < 12.0:
-                        y = q[3] + 12.0
+                    if gx / units.PAGE_ASPECT + gy < GAP:
+                        y = q[3] + GAP
                         b = [x, y, x + w, y + h]
                         pushed = True
                         break
@@ -347,14 +358,14 @@ def settle(chosen: dict[str, tuple[float, list[int], float]],
             cursor[side] = py + m
         if best is None:
             side = sides[0]
-            x = (fx + m - 32.0) if side == "left" else (fx2 - m - w + 32.0)
+            x = (fx + mx - 0.032) if side == "left" else (fx2 - mx - w + 0.032)
             y = cursor[side]
             best = (side, [x, y, x + w, y + h])
         side, b = best
-        b = [float(round(v)) for v in b]
+        b = [round(float(v), 6) for v in b]
         out[tid] = (size, b, usable)
         placed.append((tid, b))
-        cursor[side] = b[3] + 12.0
+        cursor[side] = b[3] + GAP
     return out
 
 
@@ -381,11 +392,12 @@ def rewrap_episode(slug: str, ep: str, pages: list[int] | None = None,
     written = 0
     for path in paths:
         conti = json.loads(path.read_text(encoding="utf-8"))
+        units.require_ratio(conti, path.name)
         texts = conti.get("texts") or []
         if not texts:
             continue
         mapping = build.assign_panels(conti, project)
-        page_font = max(18.0, float(mapping["height"]) / 68.0)
+        page_font = max(18.0 / 992.0, 1.0 / 48.0)
         changed = False
         for t in texts:
             src = t.get("source") or {}
@@ -396,7 +408,7 @@ def rewrap_episode(slug: str, ep: str, pages: list[int] | None = None,
             box = t.get("bbox")
             if not (isinstance(box, list) and len(box) == 4):
                 continue
-            size = float(t.get("font") or page_font)
+            size = _font_of(t, page_font)
             max_w = max(size * 2.0, float(box[2]) - float(box[0]) - size * 0.6)
             natural = {
                 lang: compose.wrap_text(str(src[lang]), size, max_w)[0]
@@ -444,15 +456,15 @@ def author_episode(slug: str, ep: str, pages: list[int] | None = None,
     for path in paths:
         rel = str(path.relative_to(root)).replace("\\", "/")
         conti = json.loads(path.read_text(encoding="utf-8"))
+        units.require_ratio(conti, path.name)
         texts = conti.get("texts") or []
         if not texts:
             continue
         touched.append(int(conti.get("page") or 0))
         mapping = build.assign_panels(conti, project)
         assigned = mapping["assigned"]
-        height = mapping["height"]
         reading = mapping["reading"]
-        font = max(18.0, height / 68.0)
+        font = max(18.0 / 992.0, 1.0 / 48.0)
         cuts = {int(cp.get("n", 0)): cp for cp in conti.get("panels", [])}
 
         ordered = sorted(
@@ -482,7 +494,7 @@ def author_episode(slug: str, ep: str, pages: list[int] | None = None,
             # exactly. The pass only wraps the words to it - it never moves,
             # narrows or centres a declared box.
             declared = {
-                str(t.get("id")): [round(float(v)) for v in t["bbox"]]
+                str(t.get("id")): [round(float(v), 6) for v in t["bbox"]]
                 for t in group
                 if isinstance(t.get("bbox"), list) and len(t["bbox"]) == 4
             }
@@ -490,7 +502,7 @@ def author_episode(slug: str, ep: str, pages: list[int] | None = None,
                 chosen = {}
                 for t in group:
                     box = declared[str(t.get("id"))]
-                    size = float(t.get("font") or font)
+                    size = _font_of(t, font)
                     usable = max(size * 2.0, (box[2] - box[0]) - size * 0.6)
                     chosen[str(t.get("id"))] = (size, box, usable)
             else:
@@ -528,17 +540,12 @@ def author_episode(slug: str, ep: str, pages: list[int] | None = None,
                 # The authored box is the truth. Draw it exactly where it was
                 # put: no canvas clamp, no move into the page or the cut.
                 t["bbox"] = box
-                # the same box as a ratio of the page: the layout is ratios, so
-                # at another canvas tier the words must scale with it
-                t["bbox_ratio"] = [
-                    round(box[0] / mapping["width"], 6),
-                    round(box[1] / mapping["height"], 6),
-                    round(box[2] / mapping["width"], 6),
-                    round(box[3] / mapping["height"], 6),
-                ]
-                # the size the box was authored for; the renderer draws the
-                # declared box at this size and never re-fits the words
-                t["font"] = round(size, 1)
+                # the same box as a ratio of the page (the canonical form): at
+                # another canvas tier the words scale with it
+                t["bbox_ratio"] = list(box)
+                # the type size as a share of the page width; the renderer
+                # draws the declared box at this size and never re-fits
+                t["font"] = round(size, 6)
                 flat_by_lang = flatten(t)
                 variants = [v for v in flat_by_lang.values() if v.strip()] or [
                     str(t.get("text") or "")

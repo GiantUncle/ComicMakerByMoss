@@ -24,7 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-STRIP_ASPECT = 0.34          # thinner than this and a panel cannot be drawn
+STRIP_ASPECT = 0.34          # fraction-space shape floor (see _fraction_shape)
 
 
 # ------------------------------------------------------------------- geometry
@@ -32,7 +32,12 @@ def _box_area(box: list[float]) -> float:
     return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
 
 
-def _aspect(box: list[float]) -> float:
+def _fraction_shape(box: list[float]) -> float:
+    """Width fraction over height fraction, the catalog's own shape measure.
+
+    The layout library is authored in normalized fraction space, and the strip
+    thresholds below are calibrated there. This is not physical aspect.
+    """
     return (box[2] - box[0]) / max(1e-6, box[3] - box[1])
 
 
@@ -120,7 +125,7 @@ def shapes(layout: dict) -> dict:
         "rows": rows(layout),
         "row_shapes": row_shapes(layout),
         "dominance": dominant(layout),
-        "thinnest": round(min(_aspect(p["bbox"]) for p in panels), 2) if panels else 1.0,
+        "thinnest": round(min(_fraction_shape(p["bbox"]) for p in panels), 2) if panels else 1.0,
         "page_type": page_type(layout),
     }
 
@@ -147,7 +152,7 @@ def problems(layout: dict, want: str | None = None) -> list[str]:
             f"가로줄이 1개이고 세로 기둥 {len(panels)}개 — 우측 상단에서 시작하는 "
             "S자 흐름이 없습니다. A4 세로에서 망가진 칸입니다"
         )
-    thin = min(_aspect(p["bbox"]) for p in panels)
+    thin = min(_fraction_shape(p["bbox"]) for p in panels)
     if thin < STRIP_ASPECT:
         out.append(
             f"가장 가는 컷이 가로 1 : 세로 {round(1/thin,1)} (가로세로 {thin:.2f}) — "

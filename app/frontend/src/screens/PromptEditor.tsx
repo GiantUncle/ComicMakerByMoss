@@ -103,6 +103,7 @@ const SHOW_DEFAULTS = {
   lettering: true,
   captions: false,
   grid: false,
+  hex: false,
   figures: true,
   order: false,
 };
@@ -608,6 +609,7 @@ export default function PromptEditor({
                 ["captions", "설명"],
                 ["figures", "실루엣"],
                 ["grid", "눈금"],
+                ["hex", "헥스맵"],
                 ["order", "읽기 순서"],
               ] as const
             ).map(([k, label]) => (
@@ -669,6 +671,7 @@ export default function PromptEditor({
                   showLettering={show.lettering}
                   showCaptions={show.captions}
                   showGrid={show.grid}
+                  showHex={show.hex}
                   showFigures={show.figures}
                   showOrder={show.order}
                   badRefs={verifyCounts[current]?.texts ?? []}

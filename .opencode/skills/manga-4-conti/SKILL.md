@@ -74,7 +74,7 @@ description: Run once per episode block. The conti is the author: it splits the 
         "ja": ["一行目", "二行目"]
       },
       "bubble": "round|jagged|rect|oval|none",
-      "bbox": [64, 52, 200, 148], "vertical": false }
+      "bbox": [0.064, 0.037, 0.202, 0.105], "vertical": false }
   ],
   "validation": { "passed": false, "issues": [] }
 }
@@ -92,9 +92,9 @@ description: Run once per episode block. The conti is the author: it splits the 
    `any`. Ask for `tall` only where the page has columns (5–6 panels or a mixed
    base). If a shape is too strong for the cut count, relax it; never force the
    page.
-6. A line that will not fit its cut at 10px is a conti error: give the cut a
-   shape with room, or split the line at a sentence end into two texts. Never
-   let the renderer shrink it below 10px.
+6. A line that will not fit its cut at the readable floor is a conti error:
+   give the cut a shape with room, or split the line at a sentence end into two
+   texts. Never let the renderer shrink it below the readable floor.
 6. `page_type` fixes the composition, not one universal rule:
 
 | page_type | composition |
@@ -130,7 +130,9 @@ description: Run once per episode block. The conti is the author: it splits the 
 12. **Every text declares its own `bbox`.** It is the author's box, not a
     renderer default and not a helper's guess. A text without a box is an error
     (`text.not-placed`) — never leave it to be filled later.
-    - The box sits inside the canvas and inside its cut.
+    - `bbox` is a **page ratio**, `[x1, y1, x2, y2]` with every value in 0..1;
+      the page centre is `(0.5, 0.5)`. It is never a pixel coordinate.
+    - The box sits inside the page (0..1) and inside its cut.
     - It does not touch a character's face or cover a figure's body.
     - It is at most **2.5:1** (width:height for a horizontal balloon,
       height:width for a vertical one).

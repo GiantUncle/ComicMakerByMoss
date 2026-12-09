@@ -17,9 +17,12 @@ DOMAINS = (
 )
 
 # Two boxes overlap "for real" only when the intersection is both large enough
-# in absolute pixels and a meaningful share of the smaller box. Shared by every
-# caller so a stage check and an episode check cannot disagree.
-OVERLAP_ABS = 400.0
+# in the space's own area unit and a meaningful share of the smaller box.
+# A page-ratio check passes RATIO_OVERLAP; a prompt check (pixels) keeps the
+# pixel floor. Shared by every caller so a stage check and an episode check
+# cannot disagree.
+OVERLAP_ABS = 400.0        # px², prompt items only
+RATIO_OVERLAP = 0.0003     # page-area share, conti boxes
 OVERLAP_FRACTION = 0.02
 
 _DOMAIN_BY_PREFIX = {
@@ -122,9 +125,16 @@ def is_inset(a: list[float], b: list[float]) -> bool:
     return encloses(a, b) or encloses(b, a)
 
 
-def overlaps_matter(a: list[float], b: list[float]) -> bool:
+def overlaps_matter(a: list[float], b: list[float],
+                    abs_floor: float = RATIO_OVERLAP) -> bool:
+    """True when two boxes overlap by more than noise.
+
+    The default floor is the page-ratio one, because ratios are the canonical
+    space. A check on a compiled prompt (pixels) must pass `OVERLAP_ABS`
+    explicitly, so a pixel floor can never silently disable a ratio check.
+    """
     hit = overlap(a, b)
     if hit <= 0:
         return False
     smallest = min(area(a), area(b))
-    return hit > OVERLAP_ABS and hit > smallest * OVERLAP_FRACTION
+    return hit > abs_floor and hit > smallest * OVERLAP_FRACTION

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 
+from .. import units
 from ..stages import build, compose
-from .issues import area, is_inset, issue, overlap, overlaps_matter
+from .issues import area, is_inset, issue, overlap
 
 def _reading(conti: dict, project: dict) -> str:
     return str((conti.get("layout") or {}).get("reading")
@@ -118,22 +119,28 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
             ]
             bodies = [b for b in bodies if b.strip()]
             if bodies:
-                font = max(18.0, float(mapping["height"]) / 68.0)
+                # type size as a share of the page width, so the same page
+                # reads the same at every canvas tier; heights convert through
+                # the page's shape. The declared size wins when the page has one.
+                font = float(src.get("font") or max(18.0 / 992.0, 1.0 / 48.0))
+                if font > 1.0:
+                    font = units.font_ratio(font, 992.0)
                 bw = float(box[2]) - float(box[0])
                 need = 0.0
                 for body in bodies:
                     wrapped, _ = compose.wrap_text(
-                        body, font, max(font * 2.0, bw - 2.0))
-                    need = max(need, len(wrapped) * font * 1.3)
-                need += font * 0.9
-                margin = max(14.0, (float(cut[3]) - float(cut[1])) * 0.025)
+                        body, font, max(font * 2.0, bw - 0.002))
+                    need = max(need, len(wrapped) * font * 1.3 / units.PAGE_ASPECT)
+                need += font * 0.9 / units.PAGE_ASPECT
+                margin = max(14.0 / 1408.0,
+                             (float(cut[3]) - float(cut[1])) * 0.025)
                 room = (float(cut[3]) - float(cut[1])) - margin * 2
-                if need > room + 0.5:
+                if need > room + 0.0005:
                     out.append(issue(
                         "error", "text.balloon-too-big", ref,
-                        f"the balloon needs ~{need:.0f}px height at the page "
-                        f"type but its cut has {room:.0f}px - split the line at "
-                        ". ? ! ... into two connected balloons (`chain`)"))
+                        f"the balloon needs ~{need:.0%} of its cut height at "
+                        f"the page type but its cut has {room:.0%} - split the "
+                        "line at . ? ! ... into two connected balloons (`chain`)"))
         # a balloon around one short line must not be a mostly empty box: the
         # padding is judged from the words the page actually draws. The box has
         # to hold the longest language, so the widest/tallest of the declared
@@ -142,7 +149,9 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
             by_lang = src.get("lines") or {}
             text_h = 0.0
             text_w = 0.0
-            font = float(src.get("font") or 20.0)
+            font = float(src.get("font") or (20.0 / 992.0))
+            if font > 1.0:
+                font = units.font_ratio(font, 992.0)
             bw = float(box[2]) - float(box[0])
             bh = float(box[3]) - float(box[1])
             for lines in by_lang.values():
@@ -151,8 +160,8 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
                 full = " ".join(str(x).strip() for x in (lines or []) if str(x).strip())
                 if not full:
                     continue
-                wrapped, _ = compose.wrap_text(full, font, max(font * 2.0, bw - 2.0))
-                text_h = max(text_h, len(wrapped) * font * 1.3)
+                wrapped, _ = compose.wrap_text(full, font, max(font * 2.0, bw - 0.002))
+                text_h = max(text_h, len(wrapped) * font * 1.3 / units.PAGE_ASPECT)
                 text_w = max(text_w, max(compose.glyph_em(x) for x in wrapped) * font)
             if text_h > 0:
                 if bh > text_h * 1.75 or bw > text_w * 2.2:
@@ -289,7 +298,7 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
             room = ([base[0], hb[1], hb[0], hb[3]] if look == "left"
                     else [hb[2], hb[1], base[2], hb[3]])
             if overlap([float(v) for v in box], room) > 0.10 * max(
-                    1.0, area(box)):
+                    units.EPS, area(box)):
                 out.append(issue(
                     "error", "text.blocks-looking-room", ref,
                     f"the balloon sits in the space {f['id']} looks into ({look}) - "
@@ -309,7 +318,7 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
                 continue
             aw, bw = a[2] - a[0], b[2] - b[0]
             ovx = min(a[2], b[2]) - max(a[0], b[0])
-            stacked = ovx > 0.5 * max(1.0, min(aw, bw))
+            stacked = ovx > 0.5 * max(0.002, min(aw, bw))
             if stacked:
                 wrong = (a[1] + a[3]) / 2 > (b[1] + b[3]) / 2
             else:
@@ -384,8 +393,8 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
         for a, b in zip(nodes, nodes[1:]):
             dx = b[0] - a[0]
             dy = b[1] - a[1]
-            tol_x = max(6.0, cw * 0.05)
-            tol_y = max(6.0, chh * 0.06)
+            tol_x = max(0.006, cw * 0.05)
+            tol_y = max(0.004, chh * 0.06)
             if dy < -tol_y:
                 out.append(issue(
                     "error", "flow.up",
@@ -441,8 +450,9 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
         bh = float(box[3]) - float(box[1])
         if bw <= 0 or bh <= 0:
             continue
-        vertical = bh > bw * 1.15
-        ratio = (bh / bw) if vertical else (bw / bh)
+        phys_h = bh * units.PAGE_ASPECT
+        vertical = phys_h > bw * 1.15
+        ratio = (phys_h / bw) if vertical else (bw / phys_h)
         if ratio > 2.5:
             out.append(issue(
                 "error", "text.bad-aspect", str(t.get("id") or f"texts[{i}]"),
@@ -483,7 +493,7 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
                 continue
             gx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
             gy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
-            if gx + gy < 24.0 and not chain:
+            if gx / units.PAGE_ASPECT + gy < 0.017 and not chain:
                 out.append(issue(
                     "error", "text.unlinked-split", str(cur.get("id")),
                     "two close balloons of one speaker are separate - join them "
@@ -502,8 +512,10 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
             ox = min(a[2], b[2]) - max(a[0], b[0])
             oy = min(a[3], b[3]) - max(a[1], b[1])
             if na == nb:
-                gap = max(0.0, -ox) + max(0.0, -oy)
-                if gap >= 12.0:
+                # the old rule was a 12px physical gap: x stays a width ratio,
+                # y converts through the page's shape
+                gap = max(0.0, -ox) + max(0.0, -oy) * units.PAGE_ASPECT
+                if gap >= 12.0 / 992.0:
                     continue
             elif not (ox > 0 and oy > 0):
                 continue

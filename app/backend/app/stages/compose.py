@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..units import PAGE_ASPECT
+
 # how much of the panel height the head takes, per shot. A close-up is a head
 # that fills the cut; a wide shot is a small body near the floor.
 HEAD_FRACTION = {
@@ -89,6 +91,8 @@ def figure_slots(cut: dict, panel_box: list[float],
     pw, ph = px2 - px, py2 - py
     if pw <= 0 or ph <= 0:
         return []
+    # a cut height in width-units: body lengths are compared across axes
+    ph_x = ph * PAGE_ASPECT
     anchor = str(cut.get("anchor_of") or ids[0])
     if anchor not in ids:
         anchor = ids[0]
@@ -108,11 +112,11 @@ def figure_slots(cut: dict, panel_box: list[float],
     far = 1.0 - near
 
     def body(head_frac: float, top_frac: float) -> tuple[float, float, float]:
-        head_d = head_frac * ph
+        head_d = head_frac * ph_x
         w = head_d / HEAD_OF_BODY
         h = w * BODY_RATIO
         top = py + ph * top_frac
-        return w, h, top
+        return w, h / PAGE_ASPECT, top
 
     k = len(ids)
     slots: list[dict[str, Any]] = []
@@ -176,8 +180,8 @@ def _stage(slots: list[dict], cut: dict, panel_box: list[float]) -> list[dict]:
             hf = HEAD_FRACTION.get(_shot_key(f["crop"]), 0.0)
             if hf > 0:
                 cx = s["x"] + s["w"] / 2
-                s["w"] = hf * ph / HEAD_OF_BODY
-                s["h"] = s["w"] * BODY_RATIO
+                s["w"] = hf * ph * PAGE_ASPECT / HEAD_OF_BODY
+                s["h"] = s["w"] * BODY_RATIO / PAGE_ASPECT
                 s["x"] = cx - s["w"] / 2
                 s["crop"] = _shot_key(f["crop"])
         slot = str(f.get("slot") or "")
@@ -198,13 +202,14 @@ def head_box(slot: dict) -> list[float]:
     """
     cx = slot["x"] + slot["w"] / 2
     r = slot["w"] * HEAD_OF_BODY / 2
-    return [cx - r * 0.62, slot["y"] + r * 0.75, cx + r * 0.62, slot["y"] + r * 1.9]
+    return [cx - r * 0.62, slot["y"] + r * 0.75 / PAGE_ASPECT,
+            cx + r * 0.62, slot["y"] + r * 1.9 / PAGE_ASPECT]
 
 
 def _round(slot: dict) -> dict:
     out = dict(slot)
     for key in ("x", "y", "w", "h", "depth"):
-        out[key] = round(float(out[key]), 1)
+        out[key] = round(float(out[key]), 6)
     return out
 
 
@@ -331,7 +336,7 @@ def _is_punct(ch: str) -> bool:
 def text_size(text: str, font: float, max_w: float, max_h: float) -> tuple[float, float, list[str]]:
     lines, w = wrap_text(text, font, max_w)
     pad = font * 0.55
-    h = min(max_h, len(lines) * font * 1.3 + pad * 2)
+    h = min(max_h, len(lines) * font * 1.3 / PAGE_ASPECT + pad * 2 / PAGE_ASPECT)
     return w + pad * 2, h, lines
 
 
@@ -375,7 +380,8 @@ def fit_size(panel_box: list[float], texts: list[str], kind: str, font: float,
     """
     px, py, px2, py2 = [float(v) for v in panel_box]
     pw, ph = px2 - px, py2 - py
-    m = max(14.0, ph * 0.025)
+    ph_x = ph * PAGE_ASPECT
+    m = max(14.0 / 992.0, ph_x * 0.025)
     if kind == "sfx":
         font = font * 1.6
     pad = font * 0.45
@@ -391,7 +397,7 @@ def fit_size(panel_box: list[float], texts: list[str], kind: str, font: float,
     # lines to full width - so the box itself is the measure.
     shape = "round"
     max_w = pw - m * 2
-    max_h = ph * (0.92 if kind == "narration" else (0.90 if round_carrier else 0.75))
+    max_h = ph_x * (0.92 if kind == "narration" else (0.90 if round_carrier else 0.75))
     if kind == "sfx":
         usable = max_w * 0.5 - pad * 2
     elif kind == "narration":
@@ -422,7 +428,7 @@ def fit_size(panel_box: list[float], texts: list[str], kind: str, font: float,
             return 0.0, 0.0, usable
         w = min(max_w, w * 1.04)
         h = min(max_h, h * 1.04)
-    return w, h, min(widest, usable)
+    return w, h / PAGE_ASPECT, min(widest, usable)
 
 
 def place_box(
@@ -450,18 +456,20 @@ def place_box(
     page = [float(v) for v in (page_box or [-1e9, -1e9, 1e9, 1e9])]
 
     def on_page(box: list[float]) -> bool:
-        return (box[0] >= page[0] - 0.5 and box[1] >= page[1] - 0.5
-                and box[2] <= page[2] + 0.5 and box[3] <= page[3] + 0.5)
+        return (box[0] >= page[0] - 0.0005 and box[1] >= page[1] - 0.0005
+                and box[2] <= page[2] + 0.0005 and box[3] <= page[3] + 0.0005)
     px, py, px2, py2 = [float(v) for v in panel_box]
     pw, ph = px2 - px, py2 - py
-    m = max(14.0, ph * 0.025)
+    # margins are isotropic: one length on both axes
+    mx = max(14.0 / 992.0, pw * 0.025)
+    my = mx / PAGE_ASPECT
     cy = (py + py2) / 2
     if object_cut:
         # the object keeps the centre; the carrier sits to one side at the
         # object's height, never above or below it
-        x1 = px + m if reading != "ltr" else px + pw - m - w
-        y1 = max(py + m, min(cy - h / 2, py + ph - m - h))
-        return [round(x1), round(y1), round(x1 + w), round(y1 + h)]
+        x1 = px + mx if reading != "ltr" else px + pw - mx - w
+        y1 = max(py + my, min(cy - h / 2, py + ph - my - h))
+        return [round(x1, 6), round(y1, 6), round(x1 + w, 6), round(y1 + h, 6)]
     heads = [head_box(f) for f in figures]
 
     sp_head = None
@@ -502,63 +510,63 @@ def place_box(
         side = 0.78 if reading != "ltr" else 0.22
     if kind == "narration":
         edge_right = reading != "ltr"
-        options = [px + pw - m - w, px + m] if edge_right else [px + m, px + pw - m - w]
+        options = [px + pw - mx - w, px + mx] if edge_right else [px + mx, px + pw - mx - w]
         best_x, best_hit = options[0], None
         for x1 in options:
-            hit = sum(_overlap([x1, py + m, x1 + w, py + m + h], hb) for hb in heads)
+            hit = sum(_overlap([x1, py + my, x1 + w, py + my + h], hb) for hb in heads)
             if best_hit is None or hit < best_hit:
                 best_x, best_hit = x1, hit
         x1 = best_x
         if page_box is not None:
             x1 = max(page[0], min(x1, page[2] - w))
-        y1 = py + m
+        y1 = py + my
         for hb in heads:
             if _overlap([x1, y1, x1 + w, y1 + h], hb) > 0:
-                y1 = max(y1, hb[3] + m * 0.4)
+                y1 = max(y1, hb[3] + my * 0.4)
         for q in placed:
             if _overlap([x1, y1, x1 + w, y1 + h], q) > 0:
-                y1 = q[3] + m * 0.5
-        y1 = min(y1, py + ph - m - h)
-        return [round(x1), round(y1), round(x1 + w), round(y1 + h)]
+                y1 = q[3] + my * 0.5
+        y1 = min(y1, py + ph - my - h)
+        return [round(x1, 6), round(y1, 6), round(x1 + w, 6), round(y1 + h, 6)]
     if kind == "sfx":
-        x1 = px + m if reading != "ltr" else px + pw - m - w
+        x1 = px + mx if reading != "ltr" else px + pw - mx - w
         if page_box is not None:
             x1 = max(page[0], min(x1, page[2] - w))
-        y1 = py + ph - m - h
+        y1 = py + ph - my - h
         for q in placed:
             if _overlap([x1, y1, x1 + w, y1 + h], q) > 0:
-                y1 = q[1] - h - m * 0.5
-        y1 = max(y1, py + m)
-        return [round(x1), round(y1), round(x1 + w), round(y1 + h)]
+                y1 = q[1] - h - my * 0.5
+        y1 = max(y1, py + my)
+        return [round(x1, 6), round(y1, 6), round(x1 + w, 6), round(y1 + h, 6)]
 
-    rows = [py + m + (ph - h - m * 2) * i / 4 for i in range(5)]
-    cols = [px + m + (pw - w - m * 2) * i / 4 for i in range(5)]
+    rows = [py + my + (ph - h - my * 2) * i / 4 for i in range(5)]
+    cols = [px + mx + (pw - w - mx * 2) * i / 4 for i in range(5)]
     # pack against what is already there: a box can start right below one that
     # is already placed, or right above it, and a carrier can hug a cut's edge
-    rows += [py + m, py + ph - m - h]
-    cols += [px + m, px + pw - m - w]
+    rows += [py + my, py + ph - my - h]
+    cols += [px + mx, px + pw - mx - w]
     # ...and it may straddle the border: lettering over the gutter between two
     # cuts is ordinary manga, so a box is not forced inside the frame
     cols += [px - w * 0.4, px + pw - w * 0.6]
     rows += [py - h * 0.3, py + ph - h * 0.7]
     for q in placed:
-        rows += [q[3] + m * 0.6, q[1] - m * 0.6 - h]
+        rows += [q[3] + my * 0.6, q[1] - my * 0.6 - h]
     for hb in heads:
-        rows += [hb[3] + m * 0.3, hb[1] - m * 0.3 - h]
-    rows = sorted({round(v) for v in rows
+        rows += [hb[3] + my * 0.3, hb[1] - my * 0.3 - h]
+    rows = sorted({round(v, 6) for v in rows
                    if py - h * 0.35 <= v <= py + ph - h * 0.65})
-    cols = sorted({round(v) for v in cols
+    cols = sorted({round(v, 6) for v in cols
                    if px - w * 0.45 <= v <= px + pw - w * 0.55})
     # reading order inside a cut is top to bottom: a line is read after the
     # face that speaks it and after the line above it, so it is placed below
     # them, never above.
     if sp_head is not None:
-        below = [v for v in rows if v + h >= sp_head[3] - 2]
+        below = [v for v in rows if v + h >= sp_head[3] - 0.002]
         if below:
             rows = below
     if stack:
         floor = max(q[3] for q in stack)
-        below = [v for v in rows if v >= floor + m]
+        below = [v for v in rows if v >= floor + my]
         if below:
             rows = below
     best: tuple[float, float, float] | None = None
@@ -588,7 +596,7 @@ def place_box(
                     # they are clearly apart: the closer, the worse
                     gap = max(0.0, max(y1, q[1]) - min(y1 + h, q[3]))
                     short = min(h, q[3] - q[1])
-                    score -= 30 * max(0.0, 1.0 - gap / max(1.0, short * 2))
+                    score -= 30 * max(0.0, 1.0 - gap / max(0.000001, short * 2))
             for hb in heads:
                 if _overlap(box, hb) > 0:
                     score -= 1e6
@@ -607,7 +615,7 @@ def place_box(
                 else:
                     continue
                 span = min(y1 + h, hb[3]) - max(y1, hb[1])
-                score -= 60 * (blocked * span) / max(1.0, _area(box))
+                score -= 60 * (blocked * span) / max(0.000001, _area(box))
             if (y1 - py) / ph > 0.6 and kind == "dialogue":
                 score -= 8
             if best is None or score > best[0]:
@@ -621,7 +629,7 @@ def place_box(
     if best is None:
         return None
     _, x1, y1 = best
-    return [round(x1), round(y1), round(x1 + w), round(y1 + h)]
+    return [round(x1, 6), round(y1, 6), round(x1 + w, 6), round(y1 + h, 6)]
 
 
 def author_box(
@@ -632,9 +640,9 @@ def author_box(
     reading: str = "rtl",
     placed: list[list[float]] | None = None,
     speaker: str | None = None,
-    font: float = 22.0,
+    font: float = 22.0 / 992.0,
     strict: bool = False,
-    floor: float = 12.0,
+    floor: float = 12.0 / 992.0,
     bubble: str = "round",
     narrow: float = 1.0,
     page_box: list[float] | None = None,
@@ -645,8 +653,8 @@ def author_box(
 ) -> tuple[float, list[int] | None, float]:
     """Largest readable type whose box still has a free slot in the cut.
 
-    Tries down from `font` to `floor` (12px by default; the validator's own
-    floor is ~10). It never goes below the floor and never moves an existing
+    Tries down from `font` to `floor` (the readable floor by default). It
+    never goes below the floor and never moves an existing
     box: if nothing fits, it reports the tightest honest box so
     `item.text-too-small` can be raised.
 
@@ -656,13 +664,14 @@ def author_box(
     """
     usable = 1.0
     size = font
+    step = max(font * 0.09, 1e-9)
     while size >= floor - 1e-9:
         w, h, usable = fit_size(panel_box, variants, kind, size, bubble, narrow)
         if w <= 0:
             # the cut cannot hold these words at this size: try smaller
             if strict:
                 return size, None, usable
-            size -= 2.0
+            size -= step
             continue
         box = place_box(panel_box, figures, w, h, kind, reading, placed, speaker,
                         page_box=page_box, stack=stack,
@@ -672,7 +681,7 @@ def author_box(
             return size, box, usable
         if strict:
             return size, None, usable
-        size -= 2.0
+        size -= step
     # Nothing at or above the readable floor fits. Never force the balloon
     # into the cut: no box means no text item, and the validator reports the
     # cut as too small for its words. The fix is a bigger cut or shorter text.
@@ -685,7 +694,7 @@ def place_text(
     text: str,
     kind: str,
     reading: str = "rtl",
-    font: float = 22.0,
+    font: float = 22.0 / 992.0,
     index: int = 0,
     placed: list[list[float]] | None = None,
     speaker: str | None = None,

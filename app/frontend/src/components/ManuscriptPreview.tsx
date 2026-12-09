@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { Figure, PreviewModel, PreviewShape } from "../api";
 import { isVertical } from "../lib/lettering";
 import ComicalBalloons from "./ComicalBalloons";
@@ -149,6 +150,9 @@ interface Props {
   showLettering?: boolean;
   showCaptions?: boolean;
   showGrid?: boolean;
+  /** the measurement lattice: a hex grid whose shading is how much of a cell
+      the page's ink covers. A view aid only - it never feeds a validator. */
+  showHex?: boolean;
   showFigures?: boolean;
   /** number every element in reading order and tie the numbers with a line */
   showOrder?: boolean;
@@ -170,6 +174,7 @@ export default function ManuscriptPreview({
   showLettering = true,
   showCaptions = true,
   showGrid = false,
+  showHex = false,
   showFigures = true,
   showOrder = false,
   badRefs = [],
@@ -188,6 +193,72 @@ export default function ManuscriptPreview({
   // the authored lettering size: the same number the composition pass used to
   // decide the boxes. Nothing is shrunk to fit after the fact.
   const bodyFont = Math.max(14, Math.min(40, height / 68));
+
+  // The measurement lattice. A pointy-top hex grid spans the page; each cell's
+  // fill is the share of it the page's ink covers (figures and text boxes),
+  // sampled at seven points. The lattice is derived from the page width, so the
+  // same page shows the same cells at S, M, L and XL - the numbers are ratios,
+  // never pixels. It is a reading aid: validators keep using exact geometry.
+  const hex = useMemo(() => {
+    if (!showHex) return null;
+    const cols = Math.max(12, Math.round(width / 56));
+    const r = width / (cols * Math.sqrt(3)); // circumradius
+    const hstep = Math.sqrt(3) * r; // centre-to-centre, same row
+    const vstep = 1.5 * r; // centre-to-centre, next row
+    const rows = Math.ceil(height / vstep) + 1;
+    const inks: { x: number; y: number; w: number; h: number }[] = [];
+    for (const s of shapes) {
+      if (s.kind === "text") inks.push(s);
+      else for (const f of s.figures ?? []) inks.push(f);
+    }
+    const inked = (px: number, py: number) =>
+      inks.some((q) => px >= q.x && px <= q.x + q.w && py >= q.y && py <= q.y + q.h);
+    const cells: { d: string; cov: number }[] = [];
+    for (let row = 0; row < rows; row++) {
+      const cy = row * vstep + r;
+      if (cy - r > height) break;
+      for (let col = 0; col <= cols; col++) {
+        const cx = hstep * (col + 0.5 * (row % 2));
+        if (cx - hstep / 2 > width) break;
+        let hits = 0;
+        for (let k = 0; k < 7; k++) {
+          const a = Math.PI / 6 + k * (Math.PI / 3);
+          const px = k === 0 ? cx : cx + Math.cos(a) * r * 0.62;
+          const py = k === 0 ? cy : cy + Math.sin(a) * r * 0.62;
+          if (inked(px, py)) hits++;
+        }
+        let d = "";
+        for (let k = 0; k < 6; k++) {
+          const a = Math.PI / 6 + k * (Math.PI / 3);
+          d += `${k ? "L" : "M"}${(cx + Math.cos(a) * r).toFixed(1)} ` +
+            `${(cy + Math.sin(a) * r).toFixed(1)} `;
+        }
+        cells.push({ d: `${d}Z`, cov: hits / 7 });
+      }
+    }
+    // The same lattice in words: how many cells a text box covers, and how
+    // many cells separate the closest pair of text boxes (edge to edge).
+    const texts = shapes.filter((s) => s.kind === "text");
+    const cellArea = (3 * Math.sqrt(3) / 2) * r * r;
+    const sizes = texts.map((t) => (t.w * t.h) / cellArea);
+    let nearest = Infinity;
+    for (let i = 0; i < texts.length; i++) {
+      for (let j = i + 1; j < texts.length; j++) {
+        const a = texts[i];
+        const b = texts[j];
+        const dx = Math.max(0, Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w)));
+        const dy = Math.max(0, Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h)));
+        nearest = Math.min(nearest, Math.hypot(dx, dy) / hstep);
+      }
+    }
+    return {
+      cols,
+      cells,
+      minSize: sizes.length ? Math.min(...sizes) : 0,
+      maxSize: sizes.length ? Math.max(...sizes) : 0,
+      nearest: Number.isFinite(nearest) ? nearest : null,
+    };
+  }, [showHex, width, height, shapes]);
 
   // reading order: the cuts in the order the page is read - the right column
   // first for rtl, the left first for ltr - and inside each cut its elements
@@ -366,6 +437,40 @@ export default function ManuscriptPreview({
           {Array.from({ length: 9 }, (_, i) => (
             <line key={`h${i}`} x1={0} y1={step * (i + 1)} x2={width} y2={step * (i + 1)} />
           ))}
+        </g>
+      )}
+
+      {hex && (
+        <g pointerEvents="none">
+          {hex.cells
+            .filter((c) => c.cov > 0)
+            .map((c, i) => (
+              <path key={`hc${i}`} d={c.d} fill="#d9822b" opacity={0.06 + 0.4 * c.cov} />
+            ))}
+          <g fill="none" stroke="var(--panel-preview-line)" strokeWidth={0.5} opacity={0.4}>
+            {hex.cells.map((c, i) => (
+              <path key={`hl${i}`} d={c.d} />
+            ))}
+          </g>
+          <g transform={`translate(8, ${height - 34})`}>
+            <rect
+              width={Math.min(width - 16, 360)}
+              height={26}
+              rx={4}
+              fill="var(--surface)"
+              opacity={0.92}
+            />
+            <text
+              x={8}
+              y={17}
+              fontSize={11}
+              fill="var(--fg-muted)"
+              fontFamily="var(--font-mono)"
+            >
+              {`헥스 ${hex.cols}열 · 글상자 ${hex.minSize.toFixed(1)}–${hex.maxSize.toFixed(1)}칸²`}
+              {hex.nearest !== null ? ` · 최근접 ${hex.nearest.toFixed(1)}칸` : ""}
+            </text>
+          </g>
         </g>
       )}
 

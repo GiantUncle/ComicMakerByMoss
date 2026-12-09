@@ -152,51 +152,42 @@ def post_comic_page(body: ComicPageIn) -> dict[str, Any]:
     }
 
 
-def _attach_fonts(page_model: dict[str, Any], conti: dict[str, Any], scale: float = 1.0) -> None:
+def _attach_fonts(page_model: dict[str, Any], conti: dict[str, Any]) -> None:
     """Give each text shape the size its box was authored for.
 
     The composition pass declares a box at a fixed letter size; that size is
-    stored with the text. The preview draws the declared box at exactly that
-    size, so words are never re-fitted to their carrier after the fact.
-    Boxes are matched by their page ratio first (so the match survives a
-    canvas tier change), then by their pixel box.
+    stored with the text as a share of the page width. The preview draws the
+    declared box at exactly that size, so words are never re-fitted to their
+    carrier after the fact. Boxes are matched by their page ratio.
     """
     width = float(page_model.get("width") or 1)
     height = float(page_model.get("height") or 1)
-    by_box: dict[tuple[int, int, int, int], float] = {}
     by_ratio: list[tuple[tuple[float, float, float, float], float]] = []
     for t in conti.get("texts", []):
         size = t.get("font")
-        if not isinstance(size, (int, float)):
+        # the canonical field is a share of the page width (0..1); a legacy
+        # pixel size is not a ratio and must not become a 20,000px preview font
+        if not isinstance(size, (int, float)) or not (0 < float(size) <= 1.0):
             continue
-        b = t.get("bbox")
-        if isinstance(b, list) and len(b) == 4:
-            by_box[tuple(int(round(float(v))) for v in b)] = float(size)
-        r = t.get("bbox_ratio")
+        r = t.get("bbox_ratio") or t.get("bbox")
         if isinstance(r, list) and len(r) == 4:
             by_ratio.append((tuple(float(v) for v in r), float(size)))
+    if not by_ratio:
+        return
     for shape in page_model.get("shapes", []):
         if shape.get("kind") != "text":
             continue
-        key = (
-            int(round(shape["x"])),
-            int(round(shape["y"])),
-            int(round(shape["x"] + shape["w"])),
-            int(round(shape["y"] + shape["h"])),
+        ratio = (
+            shape["x"] / width,
+            shape["y"] / height,
+            (shape["x"] + shape["w"]) / width,
+            (shape["y"] + shape["h"]) / height,
         )
-        size = by_box.get(key)
-        if size is None and by_ratio:
-            ratio = (
-                shape["x"] / width,
-                shape["y"] / height,
-                (shape["x"] + shape["w"]) / width,
-                (shape["y"] + shape["h"]) / height,
-            )
-            best = min(by_ratio, key=lambda rs: max(abs(a - b) for a, b in zip(rs[0], ratio)))
-            if max(abs(a - b) for a, b in zip(best[0], ratio)) <= 0.004:
-                size = best[1]
-        if size is not None:
-            shape["font"] = round(size * scale, 1)
+        best = min(by_ratio,
+                   key=lambda rs: max(abs(a - b) for a, b in zip(rs[0], ratio)))
+        if max(abs(a - b) for a, b in zip(best[0], ratio)) <= 0.004:
+            # the stored size is a share of the page WIDTH
+            shape["font"] = round(best[1] * width, 1)
 
 
 class PageIn(BaseModel):
@@ -207,30 +198,33 @@ class PageIn(BaseModel):
     tier: str | None = None       # redraw at another canvas size
 
 
-def _attach_refs(model: dict, conti: dict, scale: float) -> None:
+def _attach_refs(model: dict, conti: dict) -> None:
     """Give every text shape the id of the conti text it was compiled from.
 
     The validator reports by conti id ('p7-d2'), the page draws by shape; the
-    two meet by box, scaled to the tier being drawn.
+    two meet by page ratio, so the match survives a tier change.
     """
+    width = float(model.get("width") or 1)
+    height = float(model.get("height") or 1)
     boxes: list[tuple[list[float], str, bool, str]] = []
     for t in conti.get("texts", []):
-        b = t.get("bbox")
-        if isinstance(b, list) and len(b) == 4:
-            boxes.append(([float(v) * scale for v in b], str(t.get("id")),
+        r = t.get("bbox_ratio") or t.get("bbox")
+        if isinstance(r, list) and len(r) == 4:
+            boxes.append(([float(v) for v in r], str(t.get("id")),
                           bool(t.get("vertical")), str(t.get("speaker") or "")))
     if not boxes:
         return
     for s in model.get("shapes", []):
         if s.get("kind") != "text":
             continue
-        box = [s["x"], s["y"], s["x"] + s["w"], s["y"] + s["h"]]
+        box = [s["x"] / width, s["y"] / height,
+               (s["x"] + s["w"]) / width, (s["y"] + s["h"]) / height]
         best, best_d, best_v, best_sp = None, 1e9, False, ""
         for b, tid, vertical, speaker in boxes:
             dist = sum(abs(b[i] - box[i]) for i in range(4))
             if dist < best_d:
                 best, best_d, best_v, best_sp = tid, dist, vertical, speaker
-        if best is not None and best_d <= 30.0 * scale:
+        if best is not None and best_d <= 0.06:
             s["ref"] = best
             s["speaker"] = best_sp
             # the conti declares whether the words run down the box; the
@@ -275,10 +269,8 @@ def post_page(body: PageIn) -> dict[str, Any]:
     data = json.loads(prompt[prompt.index("{"):])
     width, height = tier_size(tier)
     page_model = preview.build(data, width, height)
-    proj_tier = (project.get("canvas") or {}).get("tier", "M")
-    scale = height / tier_size(proj_tier)[1]
-    _attach_fonts(page_model, conti, scale)
-    _attach_refs(page_model, conti, scale)
+    _attach_fonts(page_model, conti)
+    _attach_refs(page_model, conti)
     tpl_id = str((conti.get("layout") or {}).get("template_id") or "").split("#")[0]
     meta = next((r for r in build.layout_index() if r["id"] == tpl_id), None)
     return {
@@ -299,5 +291,8 @@ def post_page(body: PageIn) -> dict[str, Any]:
                     or project.get("reading_direction", "rtl")),
         "panel_count": len(conti.get("panels", [])),
         # the cuts' reading jobs and rough figure slots, for the page editor
-        "panels": preview.panel_meta(page_model, conti),
+        "panels": preview.panel_meta(
+            page_model, conti,
+            (conti.get("layout") or {}).get("reading")
+            or project.get("reading_direction") or "rtl"),
     }

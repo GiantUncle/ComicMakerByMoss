@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .. import skills
+from .. import skills, units
 
 FKEY_PREFIX = "<|artist|>fkey<|/artist|>"
 
@@ -100,16 +100,44 @@ def is_ltr(project: dict[str, Any]) -> bool:
 
 
 def tier_size(tier: str) -> tuple[int, int]:
-    size = library()["sizes"][tier]
+    sizes = library()["sizes"]
+    if tier not in sizes:
+        raise ValueError(f"unknown canvas tier {tier!r}")
+    size = sizes[tier]
     return size["w"], size["h"]
 
 
+def _norm_panels(panels: list[dict], width: float, height: float) -> list[dict]:
+    """Panels produced in pixels by a legacy library -> the same boxes in ratios."""
+    w = float(width) or 1.0
+    h = float(height) or 1.0
+    out: list[dict] = []
+    for p in panels:
+        q = dict(p)
+        q["bbox"] = units.to_ratio(p["bbox"], w, h)
+        if isinstance(p.get("content_bbox"), list):
+            q["content_bbox"] = units.to_ratio(p["content_bbox"], w, h)
+        out.append(q)
+    return out
+
+
 def instantiate(template_id: str, tier: str, reading: str) -> list[dict]:
+    """Legacy layout -> page ratios.
+
+    The legacy script rounds its margins and gutters to whole canvas pixels, so
+    instantiating at the requested tier would make the same layout drift with
+    the tier. A layout is a page ratio, not a canvas: the script runs once on a
+    fixed reference canvas and the result is divided into ratios. `tier` is
+    kept for the call signature; it no longer changes the geometry.
+    """
     inst = script("instantiate_layout.py")
     lib = library()
     template = inst.find_template(lib, template_id)
-    size = inst.size_of(lib, tier)
-    return inst.instantiate(template, size, reading)
+    ref = "M"
+    size = inst.size_of(lib, ref)
+    panels = inst.instantiate(template, size, reading)
+    width, height = tier_size(ref)
+    return _norm_panels(panels, width, height)
 
 
 # ------------------------------------------------- the MOSS layout library
@@ -161,18 +189,20 @@ def _catalog_strip(layout: dict) -> bool:
 
 
 def instantiate_catalog(layout_id: str, tier: str, reading: str) -> list[dict]:
-    """A catalog layout (normalised fractions) -> panels in absolute pixels."""
+    """A catalog layout (normalised fractions) -> panels in page ratios.
+
+    The catalog already stores fractions of the frame; no canvas is applied, so
+    the geometry is tier-independent from the start.
+    """
     t = catalog_layout(layout_id)
     if t is None:
         raise KeyError(layout_id)
-    width, height = tier_size(tier)
 
-    def box(fraction: list[float]) -> list[int]:
+    def box(fraction: list[float]) -> list[float]:
         x1, y1, x2, y2 = [float(v) for v in fraction]
         if reading == "ltr":
             x1, x2 = 1 - x2, 1 - x1
-        return [round(x1 * width), round(y1 * height),
-                round(x2 * width), round(y2 * height)]
+        return [round(x1, 6), round(y1, 6), round(x2, 6), round(y2, 6)]
 
     panels = []
     for p in sorted(t.get("panels", []), key=lambda q: int(q.get("order", 0))):
@@ -195,22 +225,28 @@ def is_detail(layout: dict) -> bool:
     return len(layout["panels"]) >= 5 or any(p.get("parent") for p in layout["panels"])
 
 
-def _aspect(box: list[float]) -> float:
+def _fraction_shape(box: list[float]) -> float:
+    """Width fraction over height fraction, the catalog's own shape measure.
+
+    The layout catalog is authored in normalized fraction space (x and y are
+    independent 0..1 axes), and the strip threshold is calibrated there. This
+    is not the physical page aspect; physical measures use `units.aspect`.
+    """
     return (box[2] - box[0]) / max(1e-6, box[3] - box[1])
 
 
 def min_aspect(layout: dict) -> float:
     """The skinniest panel in a layout, width over height."""
     boxes = layout.get("panels", [])
-    return min(_aspect(p["bbox"]) for p in boxes) if boxes else 1.0
+    return min(_fraction_shape(p["bbox"]) for p in boxes) if boxes else 1.0
 
 
 def is_strip(layout: dict) -> bool:
-    """A layout whose skinniest panel is 1:3 or thinner.
+    """A layout whose skinniest panel is thinner than the fraction threshold.
 
-    On an A4-portrait page a 1:3 vertical strip cannot carry a readable drawing —
-    the model fills it with a smear. These layouts are withheld from the pick
-    lists: they are a failure, not an option.
+    The threshold is a fraction-space constant (see `_fraction_shape`), not a
+    physical ratio. These layouts are withheld from the pick lists: they are a
+    failure, not an option.
     """
     return min_aspect(layout) < 0.34
 
@@ -220,9 +256,9 @@ def uneven_gutters(boxes: list[list[float]], max_gap: float = 0.030,
     """Do the gutters between neighbouring cuts differ wildly?
 
     A layout is a page of cuts, not a set of islands. Neighbouring cuts share
-    one gutter; if the gap between two rows is 60px while the gutter beside it
-    is 10px, the page reads broken and the model draws a smeared band. Boxes
-    are normalised fractions here.
+    one gutter; if one gap is several times the gutter beside it, the page
+    reads broken and the model draws a smeared band. Boxes are page ratios
+    here.
     """
     def blocked(lo: float, hi: float, axis: str,
                 ov0: float, ov1: float) -> bool:
@@ -246,9 +282,9 @@ def uneven_gutters(boxes: list[list[float]], max_gap: float = 0.030,
             ox0, ox1 = max(a[0], b[0]), min(a[2], b[2])
             if ox1 - ox0 > 0.5 * min(a[2] - a[0], b[2] - b[0]):
                 if a[3] <= b[1] and not blocked(a[3], b[1], "y", ox0, ox1):
-                    gaps.append(b[1] - a[3])
+                    gaps.append((b[1] - a[3]) * units.PAGE_ASPECT)
                 elif b[3] <= a[1] and not blocked(b[3], a[1], "y", ox0, ox1):
-                    gaps.append(a[1] - b[3])
+                    gaps.append((a[1] - b[3]) * units.PAGE_ASPECT)
             oy0, oy1 = max(a[1], b[1]), min(a[3], b[3])
             if oy1 - oy0 > 0.5 * min(a[3] - a[1], b[3] - b[1]):
                 if a[2] <= b[0] and not blocked(a[2], b[0], "x", oy0, oy1):
@@ -628,9 +664,12 @@ def search_layouts(
 def dominant(lay: dict) -> dict:
     """The page's dominant panel: its share of the page and how far ahead of the
     second panel it is. Both measured, neither guessed."""
+    panels = lay.get("panels") or []
+    if not panels:
+        return {"share": 0.0, "ratio": 0.0, "n": 0}
     areas = [
         (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1])
-        for p in lay["panels"]
+        for p in panels
     ]
     total = sum(areas) or 1.0
     srt = sorted(areas, reverse=True)
@@ -675,17 +714,16 @@ def tier_layout_summary() -> list[dict]:
 
 
 def instantiate_moss(layout_id: str, tier: str, reading: str) -> list[dict]:
-    """A dataset layout (normalised fractions) -> panels in absolute pixels."""
+    """A dataset layout (normalised fractions) -> panels in page ratios."""
     lay = moss_layout(layout_id)
     if lay is None:
         raise KeyError(layout_id)
-    width, height = tier_size(tier)
 
-    def box(fraction: list[float]) -> list[int]:
+    def box(fraction: list[float]) -> list[float]:
         x1, y1, x2, y2 = fraction
         if reading == "ltr":
             x1, x2 = 1 - x2, 1 - x1
-        return [round(x1 * width), round(y1 * height), round(x2 * width), round(y2 * height)]
+        return [round(x1, 6), round(y1, 6), round(x2, 6), round(y2, 6)]
 
     panels = []
     for p in sorted(lay["panels"], key=lambda x: x["n"]):
@@ -767,11 +805,13 @@ def apply_weights(panels: list[dict], weights: list[float] | None,
         return panels
     out = []
     for p, nb in placed:
-        nb = [round(v) for v in nb]
+        nb = [round(v, 6) for v in nb]
         q = dict(p)
         q["bbox"] = nb
         if isinstance(p.get("content_bbox"), list):
-            q["content_bbox"] = [round(v) for v in _map_box(p["content_bbox"], p["bbox"], nb)]
+            q["content_bbox"] = [round(v, 6)
+                                 for v in _map_box(p["content_bbox"],
+                                                   p["bbox"], nb)]
         out.append(q)
     return out
 
@@ -856,9 +896,7 @@ def page_types_for(row: dict) -> list[str]:
                   if tags & usages)
 
 
-def normalize_gutters(panels: list[dict], width: int | None = None,
-                      height: int | None = None,
-                      policy: dict | None = None) -> list[dict]:
+def normalize_gutters(panels: list[dict], policy: dict | None = None) -> list[dict]:
     """One gutter width across the page: horizontal g, vertical 1.5g.
 
     The arrangement (rows, columns, which cut is large) is kept. Only the
@@ -866,7 +904,7 @@ def normalize_gutters(panels: list[dict], width: int | None = None,
     widths inside a row share it minus (cols-1)*g_x. A row with one cut keeps
     its width and side, so a deliberately offset band stays offset.
 
-    Boxes are absolute pixels. A layout whose rows overlap (a diagonal bbox)
+    Boxes are page ratios (0..1). A layout whose rows overlap (a diagonal bbox)
     is returned unchanged: there is no row grid to normalise.
     """
     pol = {**DEFAULT_LAYOUT, **(policy or {})}
@@ -876,34 +914,29 @@ def normalize_gutters(panels: list[dict], width: int | None = None,
     boxes = [list(p["bbox"]) for p in order]
     old_x0 = min(b[0] for b in boxes)
     old_x1 = max(b[2] for b in boxes)
-    if width and height:
-        # the page margin is the project's, not the engine's
-        mx, my = float(pol["margin_x"]), float(pol["margin_y"])
-        x0, x1 = round(width * mx), round(width * (1 - mx))
-        y0, y1 = round(height * my), round(height * (1 - my))
-    else:
-        x0 = min(b[0] for b in boxes)
-        x1 = max(b[2] for b in boxes)
-        y0 = min(b[1] for b in boxes)
-        y1 = max(b[3] for b in boxes)
+    # the page margin is the project's, not the engine's
+    mx, my = float(pol["margin_x"]), float(pol["margin_y"])
+    x0, x1 = mx, 1.0 - mx
+    y0, y1 = my, 1.0 - my
     W, H = x1 - x0, y1 - y0
-    if W <= 2 or H <= 2:
+    if W <= units.EPS or H <= units.EPS:
         return panels
 
     groups: dict[tuple, list[int]] = {}
     for i, b in enumerate(boxes):
-        groups.setdefault((round(b[1], 1), round(b[3], 1)), []).append(i)
+        groups.setdefault((round(b[1], 6), round(b[3], 6)), []).append(i)
     rows = sorted(groups.items(), key=lambda kv: kv[0][0])
     for (a0, a1), (b0, b1) in zip([k for k, _ in rows], [k for k, _ in rows][1:]):
-        if b0 < a1 - 1:
+        if b0 < a1 - units.EPS:
             return panels
 
     gx = float(pol["gutter_x"]) * W
-    # the vertical gutter is a ratio of the horizontal one, in pixels
-    gy = gx * float(pol["gutter_ratio"])
+    # the vertical gutter is a ratio of the horizontal one, on the page's real
+    # shape: a width length becomes a y ratio through the aspect
+    gy = gx * float(pol["gutter_ratio"]) / units.PAGE_ASPECT
     heights = [k[1] - k[0] for k, _ in rows]
     usable_h = H - gy * (len(rows) - 1)
-    if usable_h <= 0 or sum(heights) <= 0:
+    if usable_h <= units.EPS or sum(heights) <= units.EPS:
         return panels
     hscale = usable_h / sum(heights)
 
@@ -916,7 +949,7 @@ def normalize_gutters(panels: list[dict], width: int | None = None,
 
     out: list[dict] = []
     for i, p in enumerate(order):
-        key = (round(boxes[i][1], 1), round(boxes[i][3], 1))
+        key = (round(boxes[i][1], 6), round(boxes[i][3], 6))
         ny0, ny1 = new_y[key]
         members = sorted(groups[key], key=lambda j: boxes[j][0])
         if len(members) == 1:
@@ -925,15 +958,15 @@ def normalize_gutters(panels: list[dict], width: int | None = None,
             # margin). A deliberately narrower band keeps its side and width,
             # only clamped inside the project frame.
             band_w = boxes[i][2] - boxes[i][0]
-            if band_w >= (old_x1 - old_x0) - 1:
+            if band_w >= (old_x1 - old_x0) - units.EPS:
                 nx0, nx1 = x0, x1
             else:
-                nx0 = max(x0, min(boxes[i][0], x1 - 1))
-                nx1 = min(x1, max(boxes[i][2], x0 + 1))
+                nx0 = max(x0, min(boxes[i][0], x1 - units.EPS))
+                nx1 = min(x1, max(boxes[i][2], x0 + units.EPS))
         else:
             widths = [boxes[j][2] - boxes[j][0] for j in members]
             usable_w = W - gx * (len(members) - 1)
-            wscale = usable_w / sum(widths) if sum(widths) > 0 else 1.0
+            wscale = usable_w / sum(widths) if sum(widths) > units.EPS else 1.0
             x = x0
             placed: dict[int, tuple[float, float]] = {}
             for j, w in zip(members, widths):
@@ -941,11 +974,11 @@ def normalize_gutters(panels: list[dict], width: int | None = None,
                 placed[j] = (x, x + nw)
                 x += nw + gx
             nx0, nx1 = placed[i]
-        nb = [round(nx0), round(ny0), round(nx1), round(ny1)]
+        nb = [round(nx0, 6), round(ny0, 6), round(nx1, 6), round(ny1, 6)]
         q = dict(p)
         q["bbox"] = nb
         if isinstance(p.get("content_bbox"), list):
-            q["content_bbox"] = [round(v) for v in
+            q["content_bbox"] = [round(v, 6) for v in
                                  _map_box(p["content_bbox"], p["bbox"], nb)]
         out.append(q)
     return out
@@ -961,7 +994,7 @@ def resize_focus(panels: list[dict], focus_n: int, share: float,
     fill the frame, so the panel set keeps tiling the page. Every other cut
     keeps at least `min_frac` of the page, and the gutters are preserved.
 
-    Returns new panel dicts (absolute bbox). When the layout has a cut that
+    Returns new panel dicts (page ratios). When the layout has a cut that
     spans rows (no single row to scale), the input is returned unchanged.
     """
     order = sorted(panels, key=lambda p: int(p.get("n", 0)))
@@ -986,7 +1019,7 @@ def resize_focus(panels: list[dict], focus_n: int, share: float,
     y0 = min(b[1] for b in boxes)
     y1 = max(b[3] for b in boxes)
     W, H = x1 - x0, y1 - y0
-    if W <= 2 or H <= 2:
+    if W <= units.EPS or H <= units.EPS:
         return panels
 
     # an uneven-gutter layout is already broken: scaling it only moves the
@@ -1003,20 +1036,20 @@ def resize_focus(panels: list[dict], focus_n: int, share: float,
             a, b = boxes[i], boxes[j]
             ox = min(a[2], b[2]) - max(a[0], b[0])
             oy = min(a[3], b[3]) - max(a[1], b[1])
-            if ox > 2 and oy > 2:
+            if ox > units.EPS and oy > units.EPS:
                 return panels
 
     # rows: panels sharing the same top and bottom edge
     groups: dict[tuple, list[int]] = {}
     for i, b in enumerate(boxes):
-        groups.setdefault((round(b[1], 1), round(b[3], 1)), []).append(i)
+        groups.setdefault((round(b[1], 6), round(b[3], 6)), []).append(i)
     rows = sorted(groups.items(), key=lambda kv: kv[0][0])
     # a spanning cut would overlap two row bands; refuse rather than tear it
     for (a0, a1), (b0, b1) in zip([k for k, _ in rows], [k for k, _ in rows][1:]):
-        if b0 < a1 - 1:
+        if b0 < a1 - units.EPS:
             return panels
 
-    focus_key = (round(boxes[fi][1], 1), round(boxes[fi][3], 1))
+    focus_key = (round(boxes[fi][1], 6), round(boxes[fi][3], 6))
     if focus_key not in groups:
         return panels
     members = groups[focus_key]
@@ -1058,8 +1091,10 @@ def resize_focus(panels: list[dict], focus_n: int, share: float,
         # wins over the hard minimum.
         kh = min(ratio, kh_max)
         new_h = focus_h * kh
+        # min_aspect is a physical width/height floor; a y-ratio height becomes
+        # a width length through the page's shape
         min_other_w = max(float(pol["min_panel_w"]) * W,
-                          float(pol["min_aspect"]) * new_h)
+                          float(pol["min_aspect"]) * new_h * units.PAGE_ASPECT)
         kw_limit = (W - gap_x * (len(order_row) - 1)
                     - min_other_w * (len(order_row) - 1)) / focus_w
         kw = max(1.0, min(ratio / kh, kw_limit))
@@ -1096,14 +1131,14 @@ def resize_focus(panels: list[dict], focus_n: int, share: float,
 
     out: list[dict] = []
     for i, p in enumerate(order):
-        key = (round(boxes[i][1], 1), round(boxes[i][3], 1))
+        key = (round(boxes[i][1], 6), round(boxes[i][3], 6))
         ny0, ny1 = new_y.get(key, (boxes[i][1], boxes[i][3]))
         nx0, nx1 = placed.get(i, (boxes[i][0], boxes[i][2]))
-        nb = [round(nx0), round(ny0), round(nx1), round(ny1)]
+        nb = [round(nx0, 6), round(ny0, 6), round(nx1, 6), round(ny1, 6)]
         q = dict(p)
         q["bbox"] = nb
         if isinstance(p.get("content_bbox"), list):
-            q["content_bbox"] = [round(v) for v in
+            q["content_bbox"] = [round(v, 6) for v in
                                  _map_box(p["content_bbox"], p["bbox"], nb)]
         out.append(q)
     return out
@@ -1120,6 +1155,8 @@ def panel_boxes(template_id: str, tier: str, reading: str,
     the rest to fit. The catalog supplies the arrangement; the share supplies
     the dominance, so a page never needs a new catalog entry to make its focus
     cut the largest.
+
+    Every box is a page ratio (0..1); no canvas pixel is created here.
     """
     cat = catalog_layout(template_id)
     if cat is not None:
@@ -1134,12 +1171,11 @@ def panel_boxes(template_id: str, tier: str, reading: str,
     else:
         panels = instantiate(template_id, tier, reading)
         panels, kind = apply_weights(panels, weights, reading), "tier"
-    width, height = tier_size(tier)
-    panels = normalize_gutters(panels, width, height, policy)
+    panels = normalize_gutters(panels, policy)
     if focus_share and focus_n:
         panels = resize_focus(panels, int(focus_n), float(focus_share),
                               reading, policy)
-        panels = normalize_gutters(panels, width, height, policy)
+        panels = normalize_gutters(panels, policy)
     return panels, kind
 
 
@@ -1209,8 +1245,7 @@ def join_lines(entry: dict, lang: str) -> str:
     return "\n".join(lines)
 
 
-def wrapped_body(entry: dict, lang: str, bbox: list, vertical: bool,
-                 project: dict, target_h: float) -> str:
+def wrapped_body(entry: dict, lang: str, bbox: list, vertical: bool) -> str:
     """The words as the declared box carries them.
 
     The box's own horizontal width is the wrap width: lines are lowered at a
@@ -1233,18 +1268,15 @@ def wrapped_body(entry: dict, lang: str, bbox: list, vertical: bool,
     from . import compose
 
     size = float(entry.get("font") or 0)
-    if size > 0:
-        base_tier = (project.get("canvas") or {}).get("tier", "M")
-        try:
-            size = size * target_h / tier_size(base_tier)[1]
-        except KeyError:
-            pass
-    else:
-        size = max(18.0, float(target_h) / 68.0)
-    # the declared B-box's horizontal width IS the wrap width - no shape
-    # fitting, and no narrowing a language to make line counts match: the
-    # words fill the box until the next word would cross it
-    width = max(size * 2.0, float(bbox[2]) - float(bbox[0]) - 2.0)
+    if size > 1.0:
+        # a legacy pixel size stored on a ratio conti
+        size = units.font_ratio(size, 992.0)
+    if size <= 0:
+        # the page's default type, as a share of its width
+        size = 1.0 / 48.0
+    # the type and the box are both page ratios, so the wrap is identical at
+    # every canvas tier; the prompt converts to pixels later
+    width = max(size * 2.0, float(bbox[2]) - float(bbox[0]) - 0.002)
     lines, _ = compose.wrap_text(str(src), size, width)
     return "\n".join(lines)
 
@@ -1286,18 +1318,23 @@ def assign_panels(
         layout.get("focus_share"),
         focus_cuts_of(conti)[0] if len(focus_cuts_of(conti)) == 1 else None,
         layout_policy(project))
-    width, height = tier_size(tier)
 
     by_tier: dict[int, list[dict]] = {}
     counters: dict[int, int] = {}
     order = sorted(panels, key=lambda p: p["n"])
+    if not order:
+        return {"assigned": {}, "panels": [], "kind": kind, "units": "ratio",
+                "width": 1.0, "height": 1.0, "tier": tier, "reading": reading}
     if kind == "tier":
         for p in panels:
             by_tier.setdefault(p["tier"], []).append(p)
 
     assigned: dict[int, dict] = {}
     placed = 0
-    for cp in sorted(conti.get("panels", []), key=lambda p: p.get("n", 0)):
+    cuts = sorted(conti.get("panels", []),
+                  key=lambda p: p.get("n") if isinstance(p.get("n"), int)
+                  else 10**9)
+    for idx, cp in enumerate(cuts, start=1):
         if kind != "tier":
             lp = order[placed] if placed < len(order) else order[-1]
             placed += 1
@@ -1307,10 +1344,12 @@ def assign_panels(
             i = counters.get(t, 0)
             counters[t] = i + 1
             lp = row[i] if i < len(row) else row[-1]
-        assigned[int(cp.get("n", placed))] = lp
+        # the same key `build_page` uses: the declared n, or the cut's position
+        assigned[int(cp["n"]) if isinstance(cp.get("n"), int) else idx] = lp
     return {
         "assigned": assigned, "panels": panels, "kind": kind,
-        "width": width, "height": height, "reading": reading,
+        "units": "ratio", "width": 1.0, "height": 1.0,
+        "tier": tier, "reading": reading,
     }
 
 
@@ -1415,22 +1454,32 @@ def build_page(
     lang: str,
     tier_override: str | None = None,
 ) -> dict[str, Any]:
-    """A conti plus the layout library -> a compile_layout draft (abs/xyxy)."""
+    """A conti plus the layout library -> a compile_layout draft.
+
+    Every box is a page ratio. `width`/`height` are the canvas the prompt will
+    be compiled for; `compile_draft` is the one place that turns ratios into
+    pixels.
+    """
+    units.require_ratio(conti)
     mapping = assign_panels(conti, project, tier_override)
     assigned = mapping["assigned"]
     panels = mapping["panels"]
     kind = mapping["kind"]
-    width, height = mapping["width"], mapping["height"]
+    width, height = tier_size(mapping["tier"])
     reading = mapping["reading"]
 
     cl = script("compile_layout.py")
     items: list[dict[str, Any]] = []
     present: list[str] = []
-    placed = 0
 
-    for cp in sorted(conti.get("panels", []), key=lambda p: p.get("n", 0)):
-        lp = assigned[int(cp.get("n", placed))]
-        placed += 1
+    cuts = sorted(conti.get("panels", []),
+                  key=lambda p: p.get("n") if isinstance(p.get("n"), int)
+                  else 10**9)
+    for idx, cp in enumerate(cuts, start=1):
+        key = int(cp["n"]) if isinstance(cp.get("n"), int) else idx
+        lp = assigned.get(key)
+        if lp is None:
+            continue
 
         anchor = cp.get("anchor_of")
         named: list[str] = []
@@ -1495,6 +1544,7 @@ def build_page(
             entry, assigned, width, height, body, vertical, cl, taken,
             cut=cut_by_n.get(int(key)) if isinstance(key, int) else None,
             reading=reading, index=idx,
+            ratio_units=str(conti.get("units") or "") == "ratio",
         )
         if bbox is None:
             continue
@@ -1505,7 +1555,7 @@ def build_page(
                 entry.get("bubble", "round"),
                 vertical,
             ),
-            "text": wrapped_body(entry, lang, bbox, vertical, project, height),
+            "text": wrapped_body(entry, lang, bbox, vertical),
             "bbox": bbox,
             # wiring key: stage 8 keys its lettering captions by this id, and
             # compile_layout drops it before the prompt is written
@@ -1526,7 +1576,7 @@ def build_page(
     draft: dict[str, Any] = {
         "width": width,
         "height": height,
-        "bbox_coord_space": "abs",
+        "bbox_coord_space": "ratio",
         "bbox_format": "xyxy",
         "summary": {
             "meta": ["comic", "multi_panel", "digital_painting"],
@@ -1555,7 +1605,7 @@ def panel_geometry_key(sheet: dict) -> str:
             continue
         box = it.get("bbox")
         if isinstance(box, list) and len(box) == 4:
-            parts.append(",".join(str(round(float(v))) for v in box))
+            parts.append(",".join(str(round(float(v), 6)) for v in box))
     return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
@@ -1570,7 +1620,8 @@ def _wide(ch: str) -> bool:
 
 
 def _text_bbox(entry, assigned, width, height, body, vertical, cl, taken: list | None = None,
-               cut: dict | None = None, reading: str = "rtl", index: int = 0):
+               cut: dict | None = None, reading: str = "rtl", index: int = 0,
+               ratio_units: bool = False):
     """A box the lettering can actually be read in.
 
     A declared box is the truth and is kept exactly (see below). When a text
@@ -1581,10 +1632,17 @@ def _text_bbox(entry, assigned, width, height, body, vertical, cl, taken: list |
     taken = taken if taken is not None else []
     floor = _font_floor(height)
 
-    # A box stored as a ratio of the page is the truth at every canvas size:
-    # the panels come from the layout as ratios too, so at XL the words stay
-    # in their cut instead of drifting with a fixed pixel box. A legacy pixel
-    # box is still honoured at the canvas it was authored for.
+    # A ratio conti stores its boxes as shares of the page; the prompt needs
+    # pixels, so they are converted here, at the one boundary. A legacy pixel
+    # conti is honoured as it was authored.
+    if ratio_units:
+        raw = entry.get("bbox_ratio")
+        if not (isinstance(raw, list) and len(raw) == 4):
+            raw = entry.get("bbox")
+        if isinstance(raw, list) and len(raw) == 4:
+            return [float(v) for v in raw]
+        return None
+
     raw = entry.get("bbox_ratio")
     if isinstance(raw, list) and len(raw) == 4:
         raw = [
@@ -1616,6 +1674,7 @@ def author_missing_texts(conti: dict, project: dict) -> int:
     """
     from . import compose
 
+    units.require_ratio(conti)
     layout = conti.get("layout") or {}
     template_id = layout.get("template_id")
     if not template_id:
@@ -1633,7 +1692,6 @@ def author_missing_texts(conti: dict, project: dict) -> int:
             cur.setdefault("chain", str(prev.get("id")))
     tier = layout.get("size_tier") or project.get("canvas", {}).get("tier", "M")
     reading = layout.get("reading") or project.get("reading_direction", "rtl")
-    width, height = tier_size(tier)
     panels, _ = panel_boxes(template_id, tier, reading,
                             layout.get("weights"), layout.get("focus_share"),
                             focus_cuts_of(conti)[0]
@@ -1644,17 +1702,25 @@ def author_missing_texts(conti: dict, project: dict) -> int:
     lang = project.get("languages", {}).get("default", "ko")
     every: list[list] = []
     stack: dict[int | None, list] = {}
+    def declared(t: dict) -> list | None:
+        for key in ("bbox", "bbox_ratio"):
+            b = t.get(key)
+            if isinstance(b, list) and len(b) == 4:
+                return b
+        return None
+
     # a declared box already occupies the page: a new carrier must not sit on it,
     # in its own cut or in the neighbouring one (lettering never sits on
     # lettering anywhere on the page).
     for t in conti.get("texts", []):
-        if isinstance(t.get("bbox"), list) and len(t["bbox"]) == 4:
-            every.append(t["bbox"])
+        box = declared(t)
+        if box is not None:
+            every.append(box)
             ref = t.get("panel_ref")
-            stack.setdefault(int(ref) if isinstance(ref, int) else None, []).append(t["bbox"])
+            stack.setdefault(int(ref) if isinstance(ref, int) else None, []).append(box)
     written = 0
     for t in conti.get("texts", []):
-        if isinstance(t.get("bbox"), list) and len(t["bbox"]) == 4:
+        if declared(t) is not None:
             continue
         ref = t.get("panel_ref")
         ref = int(ref) if isinstance(ref, int) else None
@@ -1665,7 +1731,9 @@ def author_missing_texts(conti: dict, project: dict) -> int:
         if not body.strip():
             continue
         vertical = bool(t.get("vertical"))
-        font = max(18.0, height / 68.0)
+        # one type size for the page, as a share of its WIDTH so it never
+        # depends on the canvas tier and wraps with the box width
+        font = max(18.0 / 992.0, 1.0 / 48.0)
         variants = [_fit_balloon(body, vertical, font)]
         cut = cuts.get(ref, {})
         figures = compose.figure_slots(cut,
@@ -1681,8 +1749,8 @@ def author_missing_texts(conti: dict, project: dict) -> int:
         _, box, _ = compose.author_box(
             base.get("content_bbox") or base["bbox"], figures, variants,
             str(t.get("kind") or "dialogue"), reading, every,
-            t.get("speaker") or None, font, floor=12.0,
-            page_box=[0.0, 0.0, float(width), float(height)],
+            t.get("speaker") or None, font, floor=12.0 / 992.0,
+            page_box=[0.0, 0.0, 1.0, 1.0],
             stack=stack.get(ref, []),
             first_text=not stack.get(ref),
             multi_text=len(peers) >= 2 and str(t.get("kind")) in
@@ -1691,19 +1759,14 @@ def author_missing_texts(conti: dict, project: dict) -> int:
         )
         if box is None:
             continue
-        # The authored box is the truth. Store it as a ratio of the page, which
-        # is resolution-independent: the pixel box is derived from the ratio at
-        # whatever tier the page is built at, never the other way around. A box
+        # The authored box is the truth. It is already a ratio of the page, so
+        # no canvas is needed and the same box holds at every tier. A box
         # outside its cut (or outside the page) is still drawn where it was put;
         # this pass neither clamps nor moves it.
-        rounded = [round(v) for v in box]
+        rounded = [round(float(v), 6) for v in box]
         t["bbox"] = rounded
-        t["bbox_ratio"] = [
-            round(rounded[0] / max(1, width), 6),
-            round(rounded[1] / max(1, height), 6),
-            round(rounded[2] / max(1, width), 6),
-            round(rounded[3] / max(1, height), 6),
-        ]
+        t["bbox_ratio"] = list(rounded)
+        t["font"] = round(font, 6)
         t["box_source"] = "auto"
         every.append(rounded)
         stack.setdefault(ref, []).append(rounded)
@@ -1712,11 +1775,33 @@ def author_missing_texts(conti: dict, project: dict) -> int:
 
 
 # --------------------------------------------------------------- compilation
+def draft_px(draft: dict[str, Any]) -> dict[str, Any]:
+    """A ratio draft -> the pixel draft `compile_layout.py` expects.
+
+    This is the prompt boundary: the only place a ratio page box becomes a
+    canvas pixel box. A legacy pixel draft is returned unchanged.
+    """
+    if str(draft.get("bbox_coord_space") or "abs") != "ratio":
+        return draft
+    import copy
+
+    out = copy.deepcopy(draft)
+    w = float(out.get("width") or 1.0)
+    h = float(out.get("height") or 1.0)
+    for it in out.get("items", []):
+        b = it.get("bbox")
+        if isinstance(b, list) and len(b) == 4:
+            it["bbox"] = units.to_px(b, w, h)
+    out["bbox_coord_space"] = "abs"
+    return out
+
+
 def compile_draft(draft: dict[str, Any]) -> str:
     """Validate a draft and return the prompt text (with the trigger line)."""
     cl = script("compile_layout.py")
     tmp = _tmp("compile")
-    tmp.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(draft_px(draft), ensure_ascii=False),
+                   encoding="utf-8")
     try:
         normalized = cl.load_draft(tmp)
     finally:
@@ -1842,19 +1927,11 @@ def compile_single_frame(
     tier = tier_override or project.get("canvas", {}).get("tier", "M")
     width, height = tier_size(tier)
 
-    # The scene's boxes are in the canvas it was authored on. A resolution change
-    # is the same composition at another size, so scale them to the target tier
-    # (proportional: the ratio is fixed, the layout does not move).
-    base_tier = scene.get("canvas_tier") or project.get("canvas", {}).get("tier", "M")
-    try:
-        base_w, base_h = tier_size(base_tier)
-    except KeyError:
-        base_w, base_h = width, height
-    sx = width / base_w if base_w else 1.0
-    sy = height / base_h if base_h else 1.0
-
+    # The scene stores page ratios (0..1): the same composition at every canvas
+    # tier. This is the prompt boundary, where a ratio becomes a pixel box.
     def _box(raw: list[float]) -> list[int]:
-        return [round(raw[0] * sx), round(raw[1] * sy), round(raw[2] * sx), round(raw[3] * sy)]
+        return [round(float(raw[0]) * width), round(float(raw[1]) * height),
+                round(float(raw[2]) * width), round(float(raw[3]) * height)]
 
     # the drawing style is the PROJECT's, chosen by the user (a preset or their
     # own sentence) — not something the story model bakes in. The scene's own
@@ -1974,7 +2051,8 @@ def check_draft(draft: dict[str, Any]) -> list[str]:
     """Validation issues, from load_draft and the geometry report."""
     cl = script("compile_layout.py")
     tmp = _tmp("check")
-    tmp.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(draft_px(draft), ensure_ascii=False),
+                   encoding="utf-8")
     try:
         normalized = cl.load_draft(tmp)
     except ValueError as e:

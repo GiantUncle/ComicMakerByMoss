@@ -2,9 +2,33 @@
 
 from __future__ import annotations
 
+from .. import units
 from ..stages import build, compose
 from .issues import area, issue, overlap as _overlap
 from .layout import focus_shape_problems
+
+# One pixel at the M tier, expressed as a page ratio: the old placement
+# tolerances were "1px", which is this share of the page.
+TOL = 0.001
+
+
+def _object_box(cut: dict, bb: list[float]) -> list[float] | None:
+    """The object marker inside a cut, as a page-ratio box.
+
+    The caps are the old pixel canon expressed as page ratios (220/160 px wide
+    and tall on the M canvas, 90/70 px minimum), so the migration does not
+    shift the marker's physical size.
+    """
+    x1, y1, x2, y2 = [float(v) for v in bb]
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    cw, chh = x2 - x1, y2 - y1
+    ow = min(220.0 / 992.0, max(90.0 / 992.0, cw * 0.4))
+    oh = min(160.0 / 1408.0, max(70.0 / 1408.0, chh * 0.45))
+    scale = max(0.1, float(cut.get("object_scale") or 1))
+    ow *= scale
+    oh *= scale
+    return [cx - ow / 2, cy - oh / 2, cx + ow / 2, cy + oh / 2]
+
 
 def composition_issues(conti: dict, project: dict) -> list[dict]:
     """The page's visual rhythm: balance, a readable row, and the row reset.
@@ -56,19 +80,13 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
                      or (str(cut.get("shot")) == "insert"
                          and not cut.get("characters")))
         if is_object:
-            ow = min(220.0, max(90.0, cw * 0.4))
-            oh = min(160.0, max(70.0, chh * 0.45))
-            scale = max(0.1, float(cut.get("object_scale") or 1))
-            ow *= scale
-            oh *= scale
-            nodes.append((cx, cy, "물건",
-                          [cx - ow / 2, cy - oh / 2, cx + ow / 2, cy + oh / 2],
-                          "marker"))
+            box = _object_box(cut, bb)
+            nodes.append((cx, cy, "물건", box, "marker"))
         elif cut.get("bg") and not cut.get("characters") \
                 and str(cut.get("shot")) != "insert":
             nodes.append((cx, y1 + chh * 0.15, "배경",
-                          [cx - 34, y1 + chh * 0.15 - 11,
-                           cx + 34, y1 + chh * 0.15 + 11], "bg"))
+                          [cx - 0.034, y1 + chh * 0.15 - 0.008,
+                           cx + 0.034, y1 + chh * 0.15 + 0.008], "bg"))
 
         def add_text(t: dict) -> None:
             box = t.get("bbox")
@@ -128,11 +146,11 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
             and abs(head_text[1] - tail_text[1]) < chh * 0.25)
         if head_text is not None:
             if rtl:
-                start_ok = head_text[0] >= cx - 1.0
-                end_ok = tail_text[0] <= cx + 1.0
+                start_ok = head_text[0] >= cx - TOL
+                end_ok = tail_text[0] <= cx + TOL
             else:
-                start_ok = head_text[0] <= cx + 1.0
-                end_ok = tail_text[0] >= cx - 1.0
+                start_ok = head_text[0] <= cx + TOL
+                end_ok = tail_text[0] >= cx - TOL
             if not start_ok:
                 out.append(issue(
                     "error", "flow.cut-start-side", f"page {page} panel {n}",
@@ -152,7 +170,7 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
         for x, y, label, box, kind in nodes:
             if kind == "bg":
                 continue
-            key = (label, tuple(round(v, 1) for v in box))
+            key = (label, tuple(round(v, 6) for v in box))
             if key in seen:
                 continue
             seen.add(key)
@@ -239,10 +257,7 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
 
         side = ("L" if left > right * 1.8
                 else "R" if right > left * 1.8 else "C")
-        tier = (conti.get("layout") or {}).get("size_tier") or \
-            project.get("canvas", {}).get("tier", "M")
-        page_h = (build.tier_size(tier) or (0, 1))[1] or 1
-        band = int(cy * 3 / page_h)
+        band = int(cy * 3)
         per_cut[n] = {"bb": bb, "nodes": nodes, "sig": (side, flat, band)}
 
     # the page as a whole: head SCALE, not face position. What a cut shows is
@@ -257,10 +272,14 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
         if lp is None:
             continue
         bb = [float(v) for v in (lp.get("content_bbox") or lp.get("bbox"))]
-        cut_h = max(1.0, bb[3] - bb[1])
+        cut_h = max(1e-6, bb[3] - bb[1])
         for f in compose.figure_slots(cut, bb, reading):
+            # the RULE measures the head, not the face region: `head_box` is the
+            # eyes/nose/mouth area (0.575 of the skull) and would make the L
+            # class unreachable. The head's diameter is the slot's head size.
             hb = compose.head_box(f)
-            frac = max(0.0, hb[3] - hb[1]) / cut_h
+            head_d = float(f["w"]) * compose.HEAD_OF_BODY
+            frac = (head_d / units.PAGE_ASPECT) / cut_h
             head_rows.append({
                 "id": str(f["id"]), "panel": n, "frac": frac,
                 "cx": (hb[0] + hb[2]) / 2,
@@ -298,11 +317,11 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
             carrier_cx.append((float(b[0]) + float(b[2])) / 2)
     if len(carrier_cx) >= 3:
         spread = max(carrier_cx) - min(carrier_cx)
-        if spread < page_w * 0.30:
+        if spread < 0.30:
             out.append(issue(
                 "error", "page.clustered-carriers", f"page {page}",
-                f"{len(carrier_cx)} carriers sit within {spread:.0f}px of a "
-                f"{page_w:.0f}px page - spread the balloons across the page"))
+                f"{len(carrier_cx)} carriers sit within {spread:.0%} of the "
+                "page width - spread the balloons across the page"))
 
     # a new horizontal row resets to the reading side: after a cut ends on the
     # left, the line to the next row must go right (LTR: left), never continue
@@ -347,19 +366,19 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
         pa, pb2 = per_cut[na]["bb"], per_cut[nb]["bb"]
         new_row = pb2[1] >= pa[3] - 0.05 * (pa[3] - pa[1])
         if new_row:
-            if B[3] <= A[1] + 1:
+            if B[3] <= A[1] + TOL:
                 out.append(issue(
                     "error", "flow.up", ib,
                     f"the page reads cut {na} then cut {nb}, but {ib} sits "
                     "entirely above the carrier before it - the eye goes back "
                     "up the page; place it lower than the previous carrier"))
-        elif rtl and B[0] >= A[2] - 1:
+        elif rtl and B[0] >= A[2] - TOL:
             out.append(issue(
                 "error", "flow.reversed", ib,
                 f"the page reads cut {na} then cut {nb} (right to left), but "
                 f"{ib} sits to the right of the carrier before it - the "
                 "lettering runs backwards against the reading direction"))
-        elif (not rtl) and B[2] <= A[0] + 1:
+        elif (not rtl) and B[2] <= A[0] + TOL:
             out.append(issue(
                 "error", "flow.reversed", ib,
                 f"the page reads cut {na} then cut {nb} (left to right), but "
@@ -393,12 +412,7 @@ def page_balance_issues(conti: dict, project: dict) -> list[dict]:
     """
     out: list[dict] = []
     page = conti.get("page", "?")
-    tier = (conti.get("layout") or {}).get("size_tier") or \
-        project.get("canvas", {}).get("tier", "M")
-    size = build.tier_size(tier)
-    if not size:
-        return out
-    width, height = size
+    width, height = 1.0, 1.0
     mapping = build.assign_panels(conti, project)
     reading = (conti.get("layout") or {}).get("reading") or \
         project.get("reading_direction", "rtl")
@@ -412,14 +426,7 @@ def page_balance_issues(conti: dict, project: dict) -> list[dict]:
         is_object = (cut.get("object_at") not in (None, "", "outside")
                      or (str(cut.get("shot")) == "insert" and not cut.get("characters")))
         if is_object:
-            x1, y1, x2, y2 = bb
-            cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-            ow = min(220.0, max(90.0, (x2 - x1) * 0.4))
-            oh = min(160.0, max(70.0, (y2 - y1) * 0.45))
-            scale = max(0.1, float(cut.get("object_scale") or 1))
-            ow *= scale
-            oh *= scale
-            boxes.append([cx - ow / 2, cy - oh / 2, cx + ow / 2, cy + oh / 2])
+            boxes.append(_object_box(cut, bb))
     for t in conti.get("texts", []):
         b = t.get("bbox")
         if isinstance(b, list) and len(b) == 4:
@@ -429,7 +436,7 @@ def page_balance_issues(conti: dict, project: dict) -> list[dict]:
 
     def clipped(box: list[float]) -> list[float]:
         return [max(0.0, box[0]), max(0.0, box[1]),
-                min(float(width), box[2]), min(float(height), box[3])]
+                min(width, box[2]), min(height, box[3])]
 
     def area(box: list[float]) -> float:
         return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
@@ -492,12 +499,7 @@ def text_balance_issues(conti: dict, project: dict) -> list[dict]:
              if isinstance(t.get("bbox"), list) and len(t["bbox"]) == 4]
     if len(boxes) < 2:
         return out
-    tier = (conti.get("layout") or {}).get("size_tier") or \
-        project.get("canvas", {}).get("tier", "M")
-    size = build.tier_size(tier)
-    if not size:
-        return out
-    width, height = size
+    width, height = 1.0, 1.0
 
     def area(b: list[float]) -> float:
         return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])

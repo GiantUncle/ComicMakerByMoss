@@ -153,7 +153,7 @@ GUIDE = {
         "the declared box is truth: a renderer never re-fits words into it; when words do not fit, the text is shortened or the balloon split",
         "a carrier hugs a side of its cut; the middle is the picture (a narration-only cut may centre)",
         "a spoken line is a balloon: dialogue/thought/shout with bubble 'none' is an error, not plain lettering",
-        "when type would fall below 12px, split the text at a sentence end only - a single sentence is never torn across two balloons (that is an error: enlarge the cut or shorten the line instead)",
+        "when type would fall below the readable floor, split the text at a sentence end only - a single sentence is never torn across two balloons (that is an error: enlarge the cut or shorten the line instead)",
         "a cut's beats list orders what the reader meets inside it: a figure id, or 'text' for the next lettering item - describe the character first and the figure leads, quote the line first and the balloon leads",
         "the cut's subject decides the framing: an object cut centres the object (the text moves left/right, never up/down), a character cut is about the person, a background cut is about the place; a bg value alone never makes a cut a background cut",
         "the prompt describes the cast card's visible part, never a bare name: close = hair/face, medium = + upper clothing, full = + trousers/shoes, detail = the part the beat names (shoe, watch, sleeve). A name on screen is fine; the compiled prompt must carry the appearance the shot reveals",

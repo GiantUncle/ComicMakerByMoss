@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import history, projects
+from . import history, projects, units
 from .stages import build, compose, lettering, runner
 
 
@@ -144,7 +144,7 @@ def _overlap_area(a: list[float], b: list[float]) -> float:
 @router.get("/pages/{page}/free-space", operation_id="pages_free_space")
 def pages_free_space(slug: str, ep: str, page: int,
                      text_id: str | None = None,
-                     step: float = 8.0,
+                     step: float = 0.008,
                      include_soft: bool = False) -> dict:
     """Where a carrier may sit: free x/y ranges, not a single centre point.
 
@@ -159,10 +159,19 @@ def pages_free_space(slug: str, ep: str, page: int,
     conti_path = _artifact(root, ep, page, "conti")
     if not conti_path.is_file():
         raise HTTPException(404, f"no conti for page {page}")
+    if not (0 < float(step) <= 0.1):
+        raise HTTPException(
+            400, "step is a page ratio (e.g. 0.008), not a pixel count")
     conti = json.loads(conti_path.read_text(encoding="utf-8"))
+    try:
+        units.require_ratio(conti, f"page {page}")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
     project = json.loads((root / "project.json").read_text(encoding="utf-8"))
     mapping = build.assign_panels(conti, project)
     reading = mapping.get("reading") or "rtl"
+    W = float(mapping["width"]) or 1.0
+    H = float(mapping["height"]) or 1.0
     cuts = {int(p.get("n", 0)): p for p in conti.get("panels") or []}
     all_texts = conti.get("texts") or []
 
@@ -214,18 +223,18 @@ def pages_free_space(slug: str, ep: str, page: int,
 
         def fits(x: float, y: float) -> bool:
             box = [x, y, x + w, y + h]
-            if (box[0] < base[0] - 0.01 or box[1] < base[1] - 0.01
-                    or box[2] > base[2] + 0.01 or box[3] > base[3] + 0.01):
+            if (box[0] < base[0] - 0.001 or box[1] < base[1] - 0.001
+                    or box[2] > base[2] + 0.001 or box[3] > base[3] + 0.001):
                 return False
             return all(_overlap_area(box, o["box"]) <= 0 for o in obstacles)
 
         rows = []
         y = base[1]
-        while y + h <= base[3] + 0.01:
+        while y + h <= base[3] + 0.001:
             spans: list[list[float]] = []
             run = None
             x = base[0]
-            while x + w <= base[2] + 0.01:
+            while x + w <= base[2] + 0.001:
                 if fits(x, y):
                     if run is None:
                         run = [x, x]
@@ -243,9 +252,9 @@ def pages_free_space(slug: str, ep: str, page: int,
 
         bands: list[dict] = []
         for yy, spans in rows:
-            key = tuple((round(a, 1), round(b2, 1)) for a, b2 in spans)
+            key = tuple((round(a, 6), round(b2, 6)) for a, b2 in spans)
             if (bands and bands[-1]["key"] == key
-                    and abs(bands[-1]["y"][1] + step - yy) < 0.01):
+                    and abs(bands[-1]["y"][1] + step - yy) < 0.001):
                 bands[-1]["y"][1] = yy + step
             else:
                 bands.append({"key": key, "y": [yy, yy + step],
@@ -259,34 +268,35 @@ def pages_free_space(slug: str, ep: str, page: int,
                 lo_c = a + w / 2
                 hi_c = b2 + w / 2
                 xr.append({
-                    "x": [round(a, 1), round(b2, 1)],
-                    "center": [round(lo_c, 1), round(hi_c, 1)],
-                    "start_ok": bool(hi_c >= cx - 0.01),
+                    "x": [round(a / W, 6), round(b2 / W, 6)],
+                    "center": [round(lo_c / W, 6), round(hi_c / W, 6)],
+                    "start_ok": bool(hi_c >= cx - 0.001),
                 })
-            out_bands.append({"y": [round(band["y"][0], 1),
-                                    round(band["y"][1], 1)],
+            out_bands.append({"y": [round(band["y"][0] / H, 6),
+                                    round(band["y"][1] / H, 6)],
                               "x": xr})
         out_texts.append({
             "id": str(t.get("id")),
             "panel": n,
-            "size": [round(w, 1), round(h, 1)],
-            "cut": [round(v, 1) for v in base],
-            "start_center_x": round(cx, 1),
+            "size": [round(w / W, 6), round(h / H, 6)],
+            "cut": units.to_ratio(base, W, H),
+            "start_center_x": round(cx / W, 6),
             "bands": out_bands[:60],
             "truncated": len(out_bands) > 60,
         })
 
     return {
         "page": page,
+        "units": "ratio",
         "reading": reading,
         "panels": {
             str(n): {
-                "bbox": [round(v, 1) for v in p["bbox"]],
+                "bbox": units.to_ratio(p["bbox"], W, H),
                 "hard": [{"id": o["id"], "part": o["part"],
-                          "box": [round(v, 1) for v in o["box"]]}
+                          "box": units.to_ratio(o["box"], W, H)}
                          for o in p["hard"]],
                 "soft": [{"id": o["id"], "part": o["part"],
-                          "box": [round(v, 1) for v in o["box"]]}
+                          "box": units.to_ratio(o["box"], W, H)}
                          for o in p["soft"]],
             } for n, p in panels.items()
         },
@@ -569,8 +579,11 @@ def relayout(slug: str, ep: str, page: int, body: RelayoutIn) -> dict:
     # the base template supplies the ARRANGEMENT; the weights supply the
     # proportions. Any cut count and focus is reachable, and two pages never
     # share a shape even when they share a base.
+    # an uneven or diagonal base draws overlapping boxes: it can neither tile a
+    # page nor pass the layout gate, so it is never a re-layout candidate
     bases = [r for r in build.layout_index()
-             if r["panels"] == count and not r["strip"]]
+             if r["panels"] == count and not r["strip"]
+             and not r.get("uneven") and not r.get("diagonal")]
     if focus and body.mode != "equal":
         f = int(focus[0])
         focused = [b for b in bases
@@ -621,7 +634,24 @@ def relayout(slug: str, ep: str, page: int, body: RelayoutIn) -> dict:
     layout = conti.setdefault("layout", {})
     old = layout.get("template_id")
     layout["template_id"] = f"{chosen['id']}#p{page}"
-    layout["weights"] = weights
+    if chosen.get("origin") == "source":
+        # designed proportions are the base's own: a weight vector is ignored
+        # for a source layout, so storing one only lies about the geometry
+        layout.pop("weights", None)
+        focus_n = int(focus[0]) if focus else None
+        shares = chosen.get("shares") or []
+        natural = (focus_n and 1 <= focus_n <= len(shares)
+                   and shares[focus_n - 1] >= max(shares) - 1e-9)
+        if focus and not natural and body.mode != "equal":
+            # the base has no cut large enough for the story's focus: enlarge
+            # that cut with the declared focus_share (never by an ignored weight)
+            lead = float(build.layout_policy(project)["focus_lead"])
+            layout["focus_share"] = round(min(0.45, 1.0 / n + lead), 3)
+        else:
+            layout.pop("focus_share", None)
+    else:
+        layout["weights"] = weights
+        layout.pop("focus_share", None)
     rel = str(path.relative_to(root)).replace("\\", "/")
     history.snapshot(
         root, [rel], stage="relayout", note=f"{old} -> {chosen['id']}",
@@ -670,6 +700,8 @@ def rewrap(slug: str, ep: str, body: RewrapIn) -> dict:
         return lettering.rewrap_episode(slug, ep, body.pages, body.actor)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
 
 
 class LetteringIn(BaseModel):
@@ -691,6 +723,8 @@ def author_lettering(slug: str, ep: str, body: LetteringIn) -> dict:
         return lettering.author_episode(slug, ep, body.pages, body.actor)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
 
 
 # ---------------------------------------------------------------- MCP aliases

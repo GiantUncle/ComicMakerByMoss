@@ -24,7 +24,7 @@ import time as _time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import events, history, pageshape, projects, skills
+from .. import events, history, pageshape, projects, skills, units
 from ..validation import layout as vlayout
 from ..validation import composition as vcomposition
 from ..validation.lettering import over_heads as lettering_over_heads
@@ -770,12 +770,12 @@ def _run_conti_cuts(root, stage, ep, project, episode, plan, cast, cuts, caller,
 
     targets = ", ".join(f"page {n} panel {sorted(v)}" for n, v in sorted(by_page.items()))
     tier = project.get("canvas", {}).get("tier", "M")
-    width, height = build.tier_size(tier)
 
     system = _system_prompt(stage)
     base = (
         f"# Project\n{_project_brief(project, episode)}\n\n"
-        f"# Canvas: {width} x {height} px — every text bbox stays inside it\n\n"
+        f"# Canvas tier {tier}: text bbox is a page ratio, 0..1 on each axis "
+        "— keep the whole box inside 0..1\n\n"
         f"# Cast cards (use identifiers, never names unless drawn)\n"
         f"{json.dumps(cast, ensure_ascii=False, indent=2)}\n\n"
         f"# Current conti — keep everything else identical\n"
@@ -889,7 +889,6 @@ def _page_plan_block(root: Path, ep: str, pages: list[int], project: dict) -> st
 def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, ids, cuts, block, episode_pages=None) -> dict:
     project = _read_json(root / "project.json")
     tier = project.get("canvas", {}).get("tier", "M")
-    width, height = build.tier_size(tier)
     episode = _read_json(root / "episodes" / ep / "episode.json")
     bible = _read_json(root / "bible" / "characters.json", {"characters": [], "objects": []})
     source = _read_text(root / "episodes" / ep / "source" / "novel.txt")
@@ -934,7 +933,8 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
         f"# Project\n{_project_brief(project, episode)}\n"
         f"episode_pages (target total): {page_total}\n\n"
         + _page_plan_block(root, ep, selected, project)
-        + f"# Canvas: {width} x {height} px — every text bbox stays inside it\n\n"
+        + f"# Canvas tier {tier}: text bbox is a page ratio, 0..1 on each axis "
+        "— keep the whole box inside 0..1\n\n"
         f"# Cast cards (use identifiers, never names unless drawn)\n"
         f"{json.dumps(cast, ensure_ascii=False, indent=2)}\n\n"
         + (f"# Previous contis — keep place, screen side and time consistent\n"
@@ -991,8 +991,8 @@ def _run_conti(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages, 
         f"- total panels per page stays inside {project.get('panels', {}).get('min', 1)}.."
         f"{project.get('panels', {}).get('max', 8)}.\n"
         f"{_panel_mix_hint(project, page_total)}\n"
-        f"- Every text bbox sits INSIDE the canvas: 0 <= x1 < x2 <= {width} and "
-        f"0 <= y1 < y2 <= {height}.\n"
+        f"- Every text bbox is a page ratio and sits INSIDE the page: 0 <= x1 < x2 <= 1 and "
+        "0 <= y1 < y2 <= 1.\n"
         "- Every text declares its own bbox, inside its cut, clear of faces and "
         "bodies, and at most 2.5:1. A missing box is an error, never auto-placed. "
         "If it does not fit, move the box, split the line at a sentence end, or "
@@ -1090,7 +1090,7 @@ def _px_aspect_ok(shape: str, box: list[float]) -> bool:
         return True
     w = max(1e-6, box[2] - box[0])
     h = max(1e-6, box[3] - box[1])
-    ratio = w / h
+    ratio = w / (h * units.PAGE_ASPECT)
     if shape == "tall":
         return ratio <= 1 / 1.2
     if shape == "wide":
@@ -1107,7 +1107,6 @@ _near = vlayout.near
 
 
 def _boxes_fit(panels: list[dict], shapes: list[str], focus_cuts: list[int],
-               width: int, height: int,
                policy: dict | None = None) -> bool:
     ordered = sorted(panels, key=lambda p: p.get("n", 0))
     if len(ordered) != len(shapes):
@@ -1119,7 +1118,7 @@ def _boxes_fit(panels: list[dict], shapes: list[str], focus_cuts: list[int],
             a, b = ordered[i]["bbox"], ordered[j]["bbox"]
             ox = min(a[2], b[2]) - max(a[0], b[0])
             oy = min(a[3], b[3]) - max(a[1], b[1])
-            if ox > 2 and oy > 2:
+            if ox > 1e-6 and oy > 1e-6:
                 return False
     areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) * (p["bbox"][3] - p["bbox"][1]))
              for p in ordered]
@@ -1172,7 +1171,6 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
     characters = {c["id"]: c for c in bible.get("characters", [])}
     lang = project.get("languages", {}).get("default", "ko")
     tier = project.get("canvas", {}).get("tier", "M")
-    width, height = build.tier_size(tier)
     reading = project.get("reading_direction") or project.get("reading") or "rtl"
     policy = build.layout_policy(project)
     health = build.main_catalog_health()
@@ -1275,7 +1273,7 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
             except Exception:
                 existing_boxes = []
             if not existing_boxes or not _boxes_fit(
-                    existing_boxes, shapes, focus_list, width, height,
+                    existing_boxes, shapes, focus_list,
                     policy):
                 vec = None
                 template_id = None
@@ -1334,7 +1332,7 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
                 boxes, _ = build.panel_boxes(
                     c["id"], tier, reading, None, None, None, policy)
                 if not _boxes_fit(boxes, shapes, focus_list,
-                                  width, height, policy):
+                                  policy):
                     continue
                 vec = _layout_vec(c["id"], tier, reading, None, None, None,
                                   policy)
@@ -1389,7 +1387,7 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
                             base["id"], tier, reading, None, share, single_focus,
                             policy)
                         if not _boxes_fit(boxes, shapes, focus_list,
-                                          width, height, policy):
+                                          policy):
                             continue
                         vec = _layout_vec(base["id"], tier, reading, None,
                                           share, single_focus, policy)
@@ -1470,6 +1468,7 @@ def _run_layout(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages,
             placed = by_ref.get(t.get("id"))
             if placed and isinstance(placed.get("bbox"), list):
                 t["bbox"] = placed["bbox"]
+                t["bbox_ratio"] = list(placed["bbox"])
                 t["box_source"] = "auto"
         draft_issues = validate.validate_draft(draft, project)
         issues += [i for i in draft_issues if i["code"] not in ("page.panel-count",)]
@@ -1534,7 +1533,7 @@ def _pos_hint(bbox: list[float], width: int, height: int) -> str:
     band = "left" if cx < 0.34 else "right" if cx > 0.66 else "center"
     row = "top" if cy < 0.34 else "bottom" if cy > 0.66 else "middle"
     w, h = x2 - x1, y2 - y1
-    aspect = w / h if h else 1
+    aspect = w / (h * units.PAGE_ASPECT) if h else 1
     shape = "wide horizontal" if aspect > 1.3 else "tall vertical" if aspect < 0.77 else "squarish"
     return f"{row}-{band}, {shape}"
 
@@ -1678,7 +1677,6 @@ def _run_artwork(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
     objects = {o["id"]: o for o in bible.get("objects", [])}
     cast = [cards[c] for c in episode.get("cast", []) if c in cards]
     art_style = str(project.get("art_style", ""))
-    size_w, size_h = build.tier_size(project.get("canvas", {}).get("tier", "M"))
 
     system = _system_prompt(stage)
     pages_dir = root / "episodes" / ep / "pages"
@@ -1707,7 +1705,7 @@ def _run_artwork(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
 
         box_lines = "\n".join(
             f"- {'panel ' + str(b['n']) if b['kind'] == 'panel' else 'text ' + str(b.get('id'))}: "
-            f"{_pos_hint(b['box'], size_w, size_h)}"
+            f"{_pos_hint(b['box'], 1, 1)}"
             for b in boxes if isinstance(b.get("box"), list)
         )
 
@@ -1720,7 +1718,7 @@ def _run_artwork(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
             f"{json.dumps(list(objects.values()), ensure_ascii=False, indent=2)}\n\n"
             f"# This page's conti (the plan — your notes, not the page)\n"
             f"{json.dumps(conti, ensure_ascii=False, indent=2)}\n\n"
-            f"# The page's boxes on a {size_w}x{size_h} canvas, in reading order\n"
+            f"# The page's boxes in page ratios (0..1), in reading order\n"
             f"{box_lines}\n\n"
             f"# Page style hint\n{conti.get('style', '')}\n"
             f"adapter/art style: {art_style}\n\n"
@@ -1877,11 +1875,16 @@ def _run_prompts(root: Path, stage: Stage, ep: str, caller, dry, feedback, pages
             )
         lang = project.get("languages", {}).get("default", "ko")
         draft = _apply_artwork(sheet, art, lang)
+        if not (isinstance(draft.get("width"), int)
+                and isinstance(draft.get("height"), int)):
+            raise StageError(
+                f"page {n}: the sheet has no canvas width/height - rebuild "
+                "stage 7 (layout) before compiling prompts")
         draft_issues = validate.validate_draft(draft, project)
         issues += [i for i in draft_issues if i["code"] not in ("page.panel-count",)]
         prompt_text = build.compile_draft(draft)
         prompt_obj = json.loads(prompt_text[prompt_text.index("{"):])
-        width, height = draft["width"], draft["height"]
+        width, height = draft.get("width") or 0, draft.get("height") or 0
         issues += [i for i in validate.validate_prompt(prompt_obj, width, height, project)
                    if i["code"] not in ("page.panel-count",)]
         if not dry:
@@ -2053,7 +2056,6 @@ def _run_comic_scene(root: Path, stage: Stage, ep: str, caller, dry, feedback, p
     """Stage comic-6: one still frame + lettering per page (no panels)."""
     project = _read_json(root / "project.json")
     tier = project.get("canvas", {}).get("tier", "M")
-    width, height = build.tier_size(tier)
     episode = _read_json(root / "episodes" / ep / "episode.json")
     plan = _read_json(root / "episodes" / ep / "plan" / "comic-plan.json")
     bible = _read_json(root / "bible" / "characters.json", {"characters": [], "objects": []})
@@ -2073,7 +2075,8 @@ def _run_comic_scene(root: Path, stage: Stage, ep: str, caller, dry, feedback, p
     system = _system_prompt(stage)
     base = (
         f"# Project\n{_project_brief(project, episode)}\n\n"
-        f"# Canvas\n{width} x {height} px\n\n"
+        f"# Canvas tier {tier}: every bbox is a page ratio, 0..1 on each axis "
+        "(centre 0.5, 0.5); never a pixel coordinate\n\n"
         f"# Cast cards\n{json.dumps(cast, ensure_ascii=False, indent=2)}\n\n"
         f"# Plan (pages {selected[0]}..{selected[-1]})\n"
         f"{json.dumps(slice_, ensure_ascii=False, indent=2)}\n\n"
@@ -2188,7 +2191,7 @@ def _run_comic_prompts(root: Path, stage: Stage, ep: str, caller, dry, feedback,
         issues += validate.validate_draft(draft, project)
         prompt_text = build.compile_draft(draft)
         prompt_obj = json.loads(prompt_text[prompt_text.index("{"):])
-        width, height = draft["width"], draft["height"]
+        width, height = draft.get("width") or 0, draft.get("height") or 0
         issues += validate.validate_prompt(prompt_obj, width, height, project)
         if not dry:
             _write_text(prompts_dir / f"page-{n:03d}.prompt.txt", prompt_text + "\n")

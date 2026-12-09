@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from .. import units
 from ..stages import build
 from .issues import issue
 
@@ -31,25 +32,20 @@ def layout_panel_count(template_id: str | None) -> int | None:
     return None
 
 
-def tier_size(tier: str) -> tuple[int, int] | None:
-    sizes = build.library()["sizes"]
-    if tier not in sizes:
-        return None
-    return sizes[tier]["w"], sizes[tier]["h"]
-
-
-def panel_size_issues(panels: list[dict], width: int, height: int,
-                      focus_cuts: list[int] | None = None,
+def panel_size_issues(panels: list[dict], focus_cuts: list[int] | None = None,
                       policy: dict | None = None) -> list[tuple[str, str]]:
     """A panel may not be shrunk below a readable share of the page.
+
+    Boxes and thresholds are page ratios: `min_panel_w` is a share of the page
+    width, `min_panel_h` a share of its height. No canvas size enters.
 
     Returns `(code, message)` so every caller reports the same violation code.
     """
     pol = {**build.DEFAULT_LAYOUT, **(policy or {})}
     focus = {int(n) for n in (focus_cuts or [])}
     out: list[tuple[str, str]] = []
-    min_w = width * float(pol["min_panel_w"])
-    min_h = height * float(pol["min_panel_h"])
+    min_w = float(pol["min_panel_w"])
+    min_h = float(pol["min_panel_h"])
     areas = [max(0.0, (p["bbox"][2] - p["bbox"][0]) *
                  (p["bbox"][3] - p["bbox"][1])) for p in panels]
     total = sum(areas) or 1.0
@@ -59,14 +55,14 @@ def panel_size_issues(panels: list[dict], width: int, height: int,
         fy0 = min(p["bbox"][1] for p in panels)
         fx1 = max(p["bbox"][2] for p in panels)
         fy1 = max(p["bbox"][3] for p in panels)
-        mx = round(width * float(pol["margin_x"]))
-        my = round(height * float(pol["margin_y"]))
-        if (abs(fx0 - mx) > 2 or abs(fy0 - my) > 2
-                or abs(width - fx1 - mx) > 2 or abs(height - fy1 - my) > 2):
+        mx = float(pol["margin_x"])
+        my = float(pol["margin_y"])
+        if (abs(fx0 - mx) > 1e-4 or abs(fy0 - my) > 1e-4
+                or abs(1.0 - fx1 - mx) > 1e-4 or abs(1.0 - fy1 - my) > 1e-4):
             out.append((
                 "layout.panel-too-small",
-                f"the page margin is {round(fx0)},{round(fy0)} — every "
-                f"page keeps the same {mx}px/{my}px margin"))
+                f"the page margin is {fx0:.3f},{fy0:.3f} — every "
+                f"page keeps the same {mx:.3f}/{my:.3f} margin"))
     max_focus = min(0.45, fair + float(pol["focus_lead"]))
     for i, p in enumerate(panels):
         share = areas[i] / total
@@ -85,16 +81,17 @@ def panel_size_issues(panels: list[dict], width: int, height: int,
         b = p["bbox"]
         w = b[2] - b[0]
         h = b[3] - b[1]
+        phys_aspect = w / (h * units.PAGE_ASPECT) if h > 0 else 0.0
         n = p.get("n", "?")
         if w < min_w or h < min_h:
             out.append((
                 "layout.panel-too-small",
-                f"cut {n} is {round(w)}x{round(h)}px — every cut keeps "
-                f"at least {round(min_w)}px wide and {round(min_h)}px tall"))
-        elif h > 0 and w / h < 0.25:
+                f"cut {n} is {w:.3f}x{h:.3f} of the page — every cut keeps "
+                f"at least {min_w:.3f} wide and {min_h:.3f} tall"))
+        elif phys_aspect < 0.25:
             out.append((
                 "layout.panel-too-small",
-                f"cut {n} is {round(w)}x{round(h)}px (aspect {w / h:.2f}) "
+                f"cut {n} is {w:.3f}x{h:.3f} (aspect {phys_aspect:.2f}) "
                 "— a sliver narrower than 1:4 is not a drawable panel"))
     return out
 
@@ -163,9 +160,8 @@ def layout_vec(template_id: str, tier: str, reading: str,
     try:
         boxes, _ = build.panel_boxes(template_id, tier, reading, weights,
                                      focus_share, focus_n, policy)
-        width, height = build.tier_size(tier)
-        return tuple((b["bbox"][0] / width, b["bbox"][1] / height,
-                      b["bbox"][2] / width, b["bbox"][3] / height)
+        return tuple((b["bbox"][0], b["bbox"][1],
+                      b["bbox"][2], b["bbox"][3])
                      for b in boxes)
     except Exception:
         return None
@@ -237,7 +233,6 @@ def layout_policy_issues(contis: list[dict], project: dict) -> list[dict]:
 
     tier = project.get("canvas", {}).get("tier", "M")
     reading = project.get("reading_direction", "rtl")
-    width, height = build.tier_size(tier)
     pol = build.layout_policy(project)
     vecs: dict[int, list[tuple]] = {}
     for row in rows:
@@ -251,16 +246,16 @@ def layout_policy_issues(contis: list[dict], project: dict) -> list[dict]:
         except Exception:
             continue
         vecs[row["page"]] = [
-            (b["bbox"][0] / width, b["bbox"][1] / height,
-             b["bbox"][2] / width, b["bbox"][3] / height) for b in boxes]
+            (b["bbox"][0], b["bbox"][1],
+             b["bbox"][2], b["bbox"][3]) for b in boxes]
         if build.uneven_gutters(vecs[row["page"]]):
             out.append(issue(
                 "error", "layout.uneven-gutters", f"page {row['page']}",
                 "the gutters between neighbouring cuts are not one width — "
-                "a 60px gap beside a 10px one reads as a broken page, not a "
+                "a wide gap beside a narrow one reads as a broken page, not a "
                 "layout"))
         for code, message in panel_size_issues(
-                boxes, width, height, row.get("focus_cuts"), pol):
+                boxes, row.get("focus_cuts"), pol):
             out.append(issue("error", code, f"page {row['page']}", message))
 
     for j, row in enumerate(rows):

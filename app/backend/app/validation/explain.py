@@ -20,10 +20,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .. import units
 from . import rules
 
 REPO = Path(__file__).resolve().parents[3]
-MARGIN = 14.0
 
 
 # ------------------------------------------------------------------ context
@@ -158,7 +158,8 @@ def _head_boxes(cut: dict, box: list[float], reading: str) -> list[dict]:
     out = []
     for s in slots:
         try:
-            out.append({"id": s.get("id"), "box": compose.head_box(s)})
+            out.append({"id": s.get("id"), "box": compose.head_box(s),
+                        "head_d": float(s["w"]) * compose.HEAD_OF_BODY})
         except Exception:
             continue
     return out
@@ -204,7 +205,7 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
             return {}
         cx, cy = _center(b)
         return {"text": str((t or {}).get("id") or ""), "bbox": b,
-                "center_x": round(cx, 1), "center_y": round(cy, 1)}
+                "center_x": round(cx, 6), "center_y": round(cy, 6)}
 
     if code in ("flow.cut-start-side", "flow.cut-end-side"):
         t = _first_text(conti, n) if code.endswith("start-side") \
@@ -260,9 +261,8 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
         if box:
             ev["cut_bbox"] = box
         if t and box:
-            ev["aspect"] = round(max(
-                (box[2] - box[0]) / max(1.0, box[3] - box[1]),
-                (box[3] - box[1]) / max(1.0, box[2] - box[0])), 2)
+            a = units.aspect(box)
+            ev["aspect"] = round(a if a >= 1 else (1 / a if a else 0), 2)
         if code in ("text.covers-figure", "text.blocks-looking-room"):
             if box:
                 heads = _head_boxes(cut, box, reading)
@@ -271,7 +271,7 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
                     if hit > 0:
                         ev.setdefault("faces", []).append(
                             {"id": h["id"], "head_box": h["box"],
-                             "overlap_px": round(hit, 1)})
+                             "overlap_ratio": round(hit, 6)})
         if code == "text.centred-balloon" and box:
             ev["cut_center_x"] = round((box[0] + box[2]) / 2, 1)
         if code == "text.bad-aspect":
@@ -282,18 +282,21 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
         page_w = max([float(b[2]) for b in boxes.values()] + [1.0])
         heads: list[dict] = []
         for pn, pb in boxes.items():
-            ch = max(1.0, float(pb[3]) - float(pb[1]))
+            ch = max(1e-6, float(pb[3]) - float(pb[1]))
             for h in _head_boxes(_cut(conti, pn), pb, reading):
                 hb = h["box"]
                 hh = max(0.0, hb[3] - hb[1])
-                frac = hh / ch
+                head_d = float(h.get("head_d") or 0.0)
+                frac = (head_d / units.PAGE_ASPECT) / ch if head_d else 0.0
                 cls = "L" if frac >= 0.45 else "M" if frac >= 0.22 else "S"
                 cx = (hb[0] + hb[2]) / 2
                 third = 0 if cx < page_w / 3 else \
                     1 if cx < page_w * 2 / 3 else 2
                 heads.append({
                     "id": h["id"], "panel": pn, "head_box": hb,
-                    "head_height": round(hh, 1), "cut_height": round(ch, 1),
+                    "head_height": round(hh, 6),
+                    "head_diameter": round(head_d, 6),
+                    "cut_height": round(ch, 6),
                     "frac": round(frac, 3), "class": cls,
                     "third": ("left", "centre", "right")[third],
                 })
@@ -318,8 +321,8 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
         ev["carriers"] = carriers
         if carriers:
             xs = [c["center_x"] for c in carriers]
-            ev["spread_px"] = round(max(xs) - min(xs), 1)
-            ev["required_px"] = round(page_w * 0.30, 1)
+            ev["spread"] = round(max(xs) - min(xs), 6)
+            ev["required"] = 0.30
         return ev
 
     if code == "layout.focus-not-largest":
@@ -327,7 +330,7 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
         ev["template_id"] = tpl
         ev["page_type"] = conti.get("page_type")
         ev["focus_cuts"] = conti.get("focus_cuts")
-        areas = {int(k): round(_area(v), 1) for k, v in boxes.items()}
+        areas = {int(k): round(_area(v), 6) for k, v in boxes.items()}
         ev["panel_areas"] = areas
         if areas:
             ev["biggest"] = max(areas, key=areas.get)
@@ -356,7 +359,7 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
         ev["template_id"] = tpl
         ev["page_type"] = conti.get("page_type")
         ev["focus_cuts"] = conti.get("focus_cuts")
-        areas = {int(k): round(_area(v), 1) for k, v in boxes.items()}
+        areas = {int(k): round(_area(v), 6) for k, v in boxes.items()}
         ev["panel_areas"] = areas
         if areas:
             ev["biggest"] = max(areas, key=areas.get)
@@ -389,13 +392,6 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
 
     if code in ("text.page-balance", "text.page-balance-horizontal",
                 "page.balance-vertical", "page.balance-horizontal"):
-        page_h = 1404.0
-        try:
-            from ..stages import build
-            tier = (conti.get("layout") or {}).get("size_tier") or "M"
-            page_h = float(build.tier_size(tier)[1])
-        except Exception:
-            pass
         bands = {"top": 0, "middle": 0, "bottom": 0}
         xs = {"left": 0, "right": 0}
         for t in conti.get("texts") or []:
@@ -403,10 +399,10 @@ def _evidence(code: str, issue: dict, ctx: dict) -> dict:
             if not b:
                 continue
             cy = (b[1] + b[3]) / 2
-            key = "top" if cy < page_h / 3 else \
-                "middle" if cy < page_h * 2 / 3 else "bottom"
+            key = "top" if cy < 1 / 3 else \
+                "middle" if cy < 2 / 3 else "bottom"
             bands[key] += 1
-            xs["left" if (b[0] + b[2]) / 2 < 496 else "right"] += 1
+            xs["left" if (b[0] + b[2]) / 2 < 0.5 else "right"] += 1
         ev["bands"] = bands
         ev["sides"] = xs
         return ev
@@ -441,7 +437,8 @@ def _why(issue: dict, rule: dict, ev: dict) -> str:
                 f"page_type={ev.get('page_type')}는 인물 페이지가 아니다")
     if code == "text.covers-figure" and ev.get("faces"):
         f = ev["faces"][0]
-        return f"{ev.get('text')} 상자가 {f['id']} 얼굴과 {f['overlap_px']}px² 겹친다"
+        return (f"{ev.get('text')} 상자가 {f['id']} 얼굴과 "
+                f"{f.get('overlap_ratio')} (페이지 비율) 겹친다")
     if code == "text.centred-balloon" and "center_x" in ev:
         return (f"{ev.get('text')} 중심 x={ev.get('center_x')}가 컷 중심 "
                 f"x={ev.get('cut_center_x')}와 일치한다")
