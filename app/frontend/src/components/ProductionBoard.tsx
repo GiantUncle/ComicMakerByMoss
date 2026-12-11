@@ -19,18 +19,21 @@ export default function ProductionBoard({
   stages,
   current,
   onPick,
+  compact = false,
 }: {
   slug: string | null;
   mode: string | null;
   stages: StageStatus[];
   current: number | null;
   onPick: (n: number) => void;
+  /** header-chip variant: number + label + glyph only, no title/state row */
+  compact?: boolean;
 }) {
   const steps = stepsFor(mode);
 
   return (
-    <nav className="board" aria-label="제작 흐름">
-      <span className="board-title">제작 흐름</span>
+    <nav className={`board${compact ? " board--compact" : ""}`} aria-label="제작 흐름">
+      {!compact && <span className="board-title">제작 흐름</span>}
       <ol className="board-track">
         {steps.map((s, i) => {
           const row = railRow(s.n, stages, slug, mode);
@@ -53,7 +56,7 @@ export default function ProductionBoard({
                   <span className="board-glyph" aria-hidden>{RAIL_GLYPH[row.state]}</span>
                 </span>
                 <span className="board-label">{s.label}</span>
-                <span className="board-state">{row.note}</span>
+                {!compact && <span className="board-state">{row.note}</span>}
               </button>
             </li>
           );

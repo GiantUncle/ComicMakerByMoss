@@ -106,6 +106,7 @@ const SHOW_DEFAULTS = {
   hex: false,
   figures: true,
   order: false,
+  colorcode: false,
 };
 type ShowState = typeof SHOW_DEFAULTS;
 const SHOW_KEY = "comicmaker.promptEditor.show.v1";
@@ -394,10 +395,31 @@ export default function PromptEditor({
         const role = (meta?.purposes ?? [])
           .map((p) => PURPOSE[p]?.label ?? p)
           .join(" · ");
-        return { ...s, figures: meta?.figures ?? [], beats: meta?.beats ?? [], bg: meta?.bg ?? "", object_at: meta?.object_at, ref_ids: meta?.ref_ids ?? [], dialogue: meta?.dialogue ?? [], shot: meta?.shot ?? undefined, characters: meta?.characters ?? [], role };
+        return { ...s, figures: meta?.figures ?? [], beats: meta?.beats ?? [], bg: meta?.bg ?? "", object_at: meta?.object_at, object_scale: meta?.object_scale, ref_ids: meta?.ref_ids ?? [], dialogue: meta?.dialogue ?? [], shot: meta?.shot ?? undefined, angle: meta?.angle ?? undefined, characters: meta?.characters ?? [], role };
       }),
     };
   }, [data]);
+
+  // fit the whole sheet inside the board: width AND height, so at the
+  // default zoom the page never spills past the bottom of the work area
+  const fitZoom = () => {
+    const w = board.w || 600;
+    const h = board.h || 600;
+    const aspect = model && model.width ? model.height / model.width : 1408 / 992;
+    const z = Math.min((w * 0.92) / (w * 0.8), ((h * 0.92) / aspect) / (w * 0.8));
+    setPan({ x: 0, y: 0 });
+    setZoom(Math.min(4, Math.max(0.5, z)));
+  };
+
+  // a newly opened page starts fitted to the board (once per page: later
+  // board resizes must not fight a zoom the user chose by hand)
+  const fittedFor = useRef(0);
+  useEffect(() => {
+    if (!board.w || !board.h || fittedFor.current === current) return;
+    fittedFor.current = current;
+    fitZoom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, board.w, board.h]);
 
   function copy(text: string, what: string) {
     void navigator.clipboard?.writeText(text);
@@ -601,7 +623,7 @@ export default function PromptEditor({
               {Math.round(zoom * 100)}%
             </span>
             <button className="btn" style={{ minHeight: 28, minWidth: 30 }} onClick={() => zoomAt(1.2)} title="확대">+</button>
-            <button className="btn" style={{ minHeight: 28 }} onClick={() => setZoom(1)} title="화면에 맞춤">맞춤</button>
+            <button className="btn" style={{ minHeight: 28 }} onClick={fitZoom} title="화면에 맞춤">맞춤</button>
             {(
               [
                 ["borders", "테두리"],
@@ -611,6 +633,7 @@ export default function PromptEditor({
                 ["grid", "눈금"],
                 ["hex", "헥스맵"],
                 ["order", "읽기 순서"],
+                ["colorcode", "색 구분"],
               ] as const
             ).map(([k, label]) => (
               <button key={k} className="btn toggle" aria-pressed={show[k]} style={{ minHeight: 28 }} onClick={() => setShow({ ...show, [k]: !show[k] })}>
@@ -674,6 +697,7 @@ export default function PromptEditor({
                   showHex={show.hex}
                   showFigures={show.figures}
                   showOrder={show.order}
+                  colorCode={show.colorcode}
                   badRefs={verifyCounts[current]?.texts ?? []}
                   badCuts={verifyCounts[current]?.cuts ?? []}
                   reading={data?.reading ?? data?.layout?.reading}

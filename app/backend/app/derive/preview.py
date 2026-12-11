@@ -186,6 +186,7 @@ def panel_meta(model: dict[str, Any], conti: dict[str, Any],
             "beat": cut.get("beat", ""),
             "bg": cut.get("bg", ""),
             "object_at": cut.get("object_at", ""),
+            "object_scale": cut.get("object_scale") or 1,
             "purposes": tags,
             "eyeline": cut.get("eyeline") or {},
             "figures": _figure_boxes(

@@ -127,6 +127,10 @@ def verify_run(slug: str, ep: str | None = None) -> dict:
     Every issue carries `level`, `code`, `page` and `domain`. Errors also
     carry `why` (the observed value vs the required one), `fix_short` and
     `rule_ref`; the full explanation is `issues_explain`.
+
+    Protocol: read mcp_guide session_protocol + fixing_errors first; all
+    project work via MCP only; quote counts only from this fresh call;
+    'no registered error' is not 'no visual problem'.
     """
     from . import projects as _projects
 
@@ -169,6 +173,10 @@ def issues_explain(slug: str, ep: str, codes: str | None = None,
 
     `codes` and `pages` are comma-separated filters. Returns every issue -
     the list is never truncated; use the filters to narrow it.
+
+    Protocol: carrier moves go through pages_place_candidates -> pages_try_move
+    -> pages_put -> verify_run; never apply a candidate blindly, never declare
+    unsatisfiable before trying coupled variables (see mcp_guide fixing_errors).
     """
     from . import projects as _projects
 

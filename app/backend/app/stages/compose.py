@@ -158,10 +158,15 @@ def figure_slots(cut: dict, panel_box: list[float],
 def _stage(slots: list[dict], cut: dict, panel_box: list[float]) -> list[dict]:
     """Apply the cut's structured `figures` staging, when it has one.
 
-    Each entry is {id, slot, depth, crop, facing} - the same data the prompt
-    caption is rendered from, so the box the lettering avoids and the words
-    that describe it cannot disagree. A missing field keeps the shot/eyeline
-    default.
+    Each entry is {id, slot, depth, crop, facing, expression, breakout} -
+    the same data the prompt caption is rendered from, so the box the
+    lettering avoids and the words that describe it cannot disagree. A
+    missing field keeps the shot/eyeline default. `expression` is the face
+    the beat asks for (neutral | smile | surprised | angry | sad | shy);
+    it changes no box, only how the face is drawn and captioned.
+    `breakout: true` declares the figure breaks its panel frame into the
+    neighbouring empty space; the direction is derived from where the body
+    box crosses the frame, never declared.
     """
     staged = {str(f.get("id")): f for f in cut.get("figures") or []
               if isinstance(f, dict) and f.get("id")}
@@ -174,6 +179,11 @@ def _stage(slots: list[dict], cut: dict, panel_box: list[float]) -> list[dict]:
         f = staged.get(s["id"]) or {}
         if f.get("facing") in ("left", "right", "front"):
             s["facing"] = f["facing"]
+        if f.get("expression") in ("neutral", "smile", "surprised",
+                                    "angry", "sad", "shy"):
+            s["expression"] = f["expression"]
+        if f.get("breakout") is True:
+            s["breakout"] = True
         if isinstance(f.get("depth"), (int, float)):
             s["depth"] = float(f["depth"])
         if f.get("crop"):

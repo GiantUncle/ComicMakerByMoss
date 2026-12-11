@@ -9,6 +9,7 @@ import { episodeSummary, hasEpisode, openEpisodeId } from "../lib/project";
 import StepMode from "./steps/StepMode";
 import StepStory from "./steps/StepStory";
 import StepSettings from "./steps/StepSettings";
+import ProductionBoard from "../components/ProductionBoard";
 import PromptEditor from "./PromptEditor";
 import ComicPrompts from "./ComicPrompts";
 
@@ -282,17 +283,22 @@ export default function Wizard({
   }
 
   return (
-    <div className={`wrap${step === editorStep && mode !== "comic" ? " wrap--wide" : ""}`}>
+    <div className={`wrap${slug && project ? " wrap--wide" : ""}`}>
       {meta && (
         <div className="step-head">
           <div className="step-title">
             {meta.n} · {meta.label}
             <span className="chip">{SCOPE_LABEL[meta.scope]}</span>
             {headState && <span className={"chip " + headState.cls}>{headState.text}</span>}
-            {step > 1 && (
-              <button className="btn" onClick={() => onStep(step - 1)} style={{ marginLeft: "auto" }}>
-                ← {stepMeta(step - 1, mode)?.label}
-              </button>
+            {slug && (
+              <ProductionBoard
+                compact
+                slug={slug}
+                mode={mode}
+                stages={stages}
+                current={step}
+                onPick={(n) => onStep(n)}
+              />
             )}
           </div>
         </div>

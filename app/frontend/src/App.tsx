@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, type Lang, type ProjectSummary, type StageStatus } from "./api";
+import { api, type Lang, type ProjectSummary } from "./api";
 import { applyTheme, loadTheme, THEMES, type Theme } from "./theme";
-import { openEpisodeId } from "./lib/project";
 import { useLiveFeed, pageOf, type LiveEvent } from "./lib/live";
 import AgentFeed from "./components/AgentFeed";
-import ProductionBoard from "./components/ProductionBoard";
 import ModelMenu from "./components/ModelMenu";
 import Projects from "./screens/Projects";
 import Illustration from "./screens/Illustration";
@@ -42,7 +40,6 @@ export default function App() {
   const [slug, setSlug] = useState<string | null>(init.slug);
   const [step, setStep] = useState<number | null>(init.step);
   const [project, setProject] = useState<ProjectSummary | null>(null);
-  const [stages, setStages] = useState<StageStatus[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
   // a light project switcher — a popover, not a trip to the home page
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -108,7 +105,6 @@ export default function App() {
   useEffect(() => {
     if (!slug) {
       setProject(null);
-      setStages([]);
       setSaved(null);
       return;
     }
@@ -119,10 +115,6 @@ export default function App() {
         if (!alive) return;
         const p = all.find((x) => x.slug === slug) ?? null;
         setProject(p);
-        api
-          .stages(slug, openEpisodeId(p))
-          .then((rows) => alive && setStages(rows))
-          .catch(() => alive && setStages([]));
         api
           .wizard(slug)
           .then((w) => alive && setSaved(w.updated ?? null))
@@ -301,17 +293,6 @@ export default function App() {
           <ModelMenu />
         </div>
       </header>
-
-      {/* the board belongs to a project workspace only — hidden in the tools */}
-      {project && typeof step === "number" && step > 0 && (
-        <ProductionBoard
-          slug={slug}
-          mode={project.mode}
-          stages={stages}
-          current={step}
-          onPick={(n) => setStep(n)}
-        />
-      )}
 
       <main className="main">
                 {step === -2 && <Illustration />}

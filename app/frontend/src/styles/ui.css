@@ -434,6 +434,22 @@
   text-overflow: ellipsis;
 }
 
+/* compact variant: sits in the step header's right end (where the back
+   button was) - chips only, no title/state row, no full-width band */
+.board--compact {
+  padding: 0;
+  border-bottom: none;
+  background: transparent;
+  overflow: visible;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+
+.board--compact .board-track { flex: none; }
+.board--compact .board-cell { flex: none; }
+.board--compact .board-arrow { display: none; }
+.board--compact .board-card { padding: 2px 8px; }
+
 /* state colour, always paired with the glyph + word above */
 .board-card[data-state="done"] .board-glyph { color: var(--success); }
 .board-card[data-state="stale"] .board-glyph { color: var(--warning); }
@@ -468,6 +484,32 @@
 /* the editor screens want the whole window, not a centred column */
 .wrap--wide {
   max-width: none;
+}
+
+/* story step: manuscript on the left, assessment/add-episode on the right */
+.story-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+
+.story-cols > * { min-width: 0; }
+
+@media (max-width: 1100px) {
+  .story-cols { grid-template-columns: 1fr; }
+}
+
+/* conti review: page cards flow across the full width instead of one column */
+.conti-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: var(--s-3);
+  align-items: start;
+}
+
+.rows--grid {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
 
 .step-head {
@@ -1129,7 +1171,7 @@ input[type="range"] {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr) 340px;
   gap: 0;
-  align-items: start;
+  align-items: stretch;
   padding: 0;
   /* the two side panels sit flush against the window edges: pull the
      screen out of the main column's padding */
@@ -1224,6 +1266,11 @@ input[type="range"] {
   gap: var(--s-2);
   position: sticky;
   top: 0;
+  /* the work area runs to the bottom of the screen, flush with the page
+     list beside it - a fixed-height board that stops mid-screen leaves
+     the centre column looking detached from the window */
+  height: calc(100vh - 160px);
+  max-height: calc(100vh - 160px);
   padding: var(--s-3);
   background: var(--surface);
   border-right: 1px solid var(--border-soft);
@@ -1295,11 +1342,12 @@ input[type="range"] {
   .prompt-canvas-tools { justify-content: flex-start; }
 }
 
-/* the page area: a board you zoom and drag, like an image editor. Its size
-   is the window's, fixed: zooming the page must never resize the workspace */
+/* the page area: a board you zoom and drag, like an image editor. It fills
+   the centre column to the bottom of the window; zooming the page must
+   never resize the workspace, only the sheet on the board */
 .prompt-zoom {
-  height: 72vh;
-  min-height: 320px;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   border-radius: var(--radius);
   background: var(--surface-2);
@@ -1354,6 +1402,7 @@ input[type="range"] {
 @media (max-width: 1100px) {
   .prompt-editor { grid-template-columns: 1fr; }
   .prompt-pages { position: static; max-height: 220px; }
-  .prompt-canvas { position: static; }
+  .prompt-canvas { position: static; height: auto; max-height: none; }
+  .prompt-zoom { flex: none; height: 72vh; min-height: 320px; }
 }
 .cut-chip--background { color: var(--fg-muted); border-style: dashed; }

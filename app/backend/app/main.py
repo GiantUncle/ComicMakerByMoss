@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import bible, events, favorites, guide, history, illustration, pages, projects, skills, verify
+from . import bible, events, favorites, guide, history, illustration, pages, patterns, projects, skills, verify
 from . import assessment
 from .derive.router import router as derive_router
 from .stages.router import router as stages_router
@@ -114,6 +114,22 @@ def mcp_guide() -> dict:
     return guide.GUIDE
 
 
+@app.get("/api/patterns", operation_id="patterns_list")
+def patterns_list(panel_count: int | None = None, orientation: str | None = None,
+                  page_type: str | None = None, reading: str = "rtl") -> dict:
+    """The cut pattern pool: reference layout arrangements + staging patterns.
+
+    Layout patterns come from the shipped reference catalog (panel count,
+    orientation, dominant cut, reading order) - search them before choosing
+    or changing a template. Staging patterns are distilled entity
+    arrangements inside one cut (narration-first insert, two-shot balloon,
+    closeup beside-head, top-down stack, SFX-with-source): starting points
+    to adapt, judged by the validator like everything else. Inventing a
+    layout id is still forbidden; patterns only name what already exists.
+    """
+    return patterns.pattern_pool(panel_count, orientation, page_type, reading)
+
+
 # --------------------------------------------------------------------- skills
 
 @app.get("/api/skills", operation_id="skills_list")
@@ -199,7 +215,11 @@ mcp_server = FastApiMCP(
     description=(
         "ComicMaker - turn an approved novel source into MOSS-Image manga "
         "manuscript prompts. Read state, run a stage, retake, compile previews, "
-        "read artifacts, restore history."
+        "read artifacts, restore history. "
+        "Protocol: all project work (read/search/simulate/write) via MCP tools "
+        "only - read mcp_guide session_protocol + fixing_errors first, quote "
+        "only fresh verify_run counts, simulate candidates before applying, "
+        "zero errors is the target."
     ),
     describe_all_responses=True,
     describe_full_response_schema=False,

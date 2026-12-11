@@ -53,6 +53,8 @@ description: Run once per episode block. The conti is the author: it splits the 
       "beat": "what the reader sees, WITHOUT the character's descriptor",
       "anchor_of": "lee-jaheon",
       "characters": ["lee-jaheon"], "ref_ids": ["lee-jaheon"],
+      "figures": [{ "id": "lee-jaheon", "slot": "right", "crop": "close",
+                    "facing": "left", "expression": "surprised" }],
       "bg": "setting id or short description",
       "eyeline": { "subject": "lee-jaheon", "dir": "left|right|none" },
       "shape": "wide",                  // tall | wide | square | close | any
@@ -141,6 +143,35 @@ description: Run once per episode block. The conti is the author: it splits the 
     sentence end, or move the line to another cut. Never shrink below the
     readable floor, and never change the page's whole layout to rescue one
     balloon — the layout is panel geometry, the `bbox` is the lettering.
+
+## Staging a cut — build order
+
+Author each cut in this order; later steps never redo earlier ones:
+
+1. **Frame** — the cut's shot, angle and shape (the layout stage sizes the
+   boxes; the conti decides what the cut needs).
+2. **Figures** — who stands where (`slot`), how large (`crop`), which way
+   they look (`facing`), how deep in the scene (`depth`: 1 is foreground,
+   less is further back — depth is size), and the face the beat asks for
+   (`expression`, optional: `neutral | smile | surprised | angry | sad |
+   shy`, taken from the beat's emotion; omit or leave `neutral` when the
+   beat carries no face). Two figures must never read as one: give each
+   their own staging entry. A figure may break out of the frame only for an
+   emphasis moment (action bursting out, a key entrance, a presence pushed
+   toward the reader): declare `"breakout": true` on its staging entry and
+   let the body cross into the neighbouring EMPTY space — never over
+   another figure or lettering, never crowded, head staying in its own
+   cut, direction following the action/gaze/reading flow (never declared
+   as a compass direction), at most two on a page and one is the norm.
+3. **Balloons** — how many spoken balloons the cut carries (at most 3),
+   where each sits relative to its speaker's head (beside, never buried
+   under it while the top is free), and the `beats` order they are read in.
+4. **Place and props** — `bg` for the setting, `object_at`/`object_scale`
+   when a prop is the subject. Words printed on a prop (a phone screen, a
+   shop sign) are `sign` texts inside that object, not captions over it.
+5. **Words and order** — the dialogue/narration/SFX lines themselves and
+   the reading-order numbering (`beats`), checked against the placed
+   boxes: RTL reads right to left, top to bottom, and never doubles back.
 
 ## Lettering density — a measured standard, not a gate
 

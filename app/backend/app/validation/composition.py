@@ -12,22 +12,97 @@ from .layout import focus_shape_problems
 TOL = 0.001
 
 
-def _object_box(cut: dict, bb: list[float]) -> list[float] | None:
+def _diegetic_box(synth: list[float], texts: list[dict] | None) -> list[float] | None:
+    """The box of a sign/title that sits ON the object, if one does.
+
+    Diegetic lettering - the words on a shop sign, a phone screen's own
+    alert - is not a carrier floating over the subject; it IS part of the
+    subject the reader must look at. When such a text lies mostly inside
+    the synthetic object box, the text's own box is the object box: one
+    entity, counted once, at the position the reader actually reads it.
+    """
+    best: list[float] | None = None
+    best_r = 0.5
+    for t in texts or []:
+        if str(t.get("kind") or "").lower() not in ("sign", "title"):
+            continue
+        tb = t.get("bbox")
+        if not (isinstance(tb, list) and len(tb) == 4):
+            continue
+        box = [float(v) for v in tb]
+        a = area(box)
+        if a <= 0:
+            continue
+        r = _overlap(box, synth) / a
+        if r > best_r:
+            best, best_r = box, r
+    return best
+
+
+def _outside_pieces(box: list[float], outer: list[float]) -> list[list[float]]:
+    """The parts of `box` lying outside `outer`, as up to four strips."""
+    x1, y1, x2, y2 = [float(v) for v in box]
+    ox1, oy1, ox2, oy2 = [float(v) for v in outer]
+    pieces: list[list[float]] = []
+    if x1 < ox1:
+        pieces.append([x1, y1, ox1, y2])
+    if x2 > ox2:
+        pieces.append([ox2, y1, x2, y2])
+    mx1, mx2 = max(x1, ox1), min(x2, ox2)
+    if y1 < oy1:
+        pieces.append([mx1, y1, mx2, oy1])
+    if y2 > oy2:
+        pieces.append([mx1, oy2, mx2, y2])
+    return [p for p in pieces if area(p) > 0]
+
+
+def _union_area(rects: list[list[float]]) -> float:
+    """Exact union area by coordinate compression (few boxes, page ratios)."""
+    rects = [r for r in rects if area(r) > 0]
+    if not rects:
+        return 0.0
+    xs = sorted({r[0] for r in rects} | {r[2] for r in rects})
+    ys = sorted({r[1] for r in rects} | {r[3] for r in rects})
+    total = 0.0
+    for i in range(len(xs) - 1):
+        for j in range(len(ys) - 1):
+            cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
+            if any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in rects):
+                total += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j])
+    return total
+
+
+def _object_box(cut: dict, bb: list[float],
+                texts: list[dict] | None = None) -> list[float] | None:
     """The object marker inside a cut, as a page-ratio box.
 
     The caps are the old pixel canon expressed as page ratios (220/160 px wide
     and tall on the M canvas, 90/70 px minimum), so the migration does not
-    shift the marker's physical size.
+    shift the marker's physical size. When the cut's texts (if given) carry
+    diegetic lettering on the object, that text's box replaces the synthetic
+    marker: the words are part of the object, not a second entity over it.
     """
     x1, y1, x2, y2 = [float(v) for v in bb]
-    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
     cw, chh = x2 - x1, y2 - y1
     ow = min(220.0 / 992.0, max(90.0 / 992.0, cw * 0.4))
     oh = min(160.0 / 1408.0, max(70.0 / 1408.0, chh * 0.45))
     scale = max(0.1, float(cut.get("object_scale") or 1))
     ow *= scale
     oh *= scale
-    return [cx - ow / 2, cy - oh / 2, cx + ow / 2, cy + oh / 2]
+    # the object is movable: object_at names where in the cut it sits
+    # (left/right/top/bottom/center); the lettering then keeps clear of the
+    # box wherever it is, instead of the object being pinned to the middle.
+    _POS = {"left": (0.28, 0.5), "right": (0.72, 0.5),
+            "top": (0.5, 0.28), "bottom": (0.5, 0.72)}
+    fx, fy = _POS.get(str(cut.get("object_at") or "center"), (0.5, 0.5))
+    cx = x1 + cw * fx
+    cy = y1 + chh * fy
+    if ow < cw:
+        cx = min(max(cx, x1 + ow / 2), x2 - ow / 2)
+    if oh < chh:
+        cy = min(max(cy, y1 + oh / 2), y2 - oh / 2)
+    box = [cx - ow / 2, cy - oh / 2, cx + ow / 2, cy + oh / 2]
+    return _diegetic_box(box, texts) or box
 
 
 def composition_issues(conti: dict, project: dict) -> list[dict]:
@@ -80,8 +155,17 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
                      or (str(cut.get("shot")) == "insert"
                          and not cut.get("characters")))
         if is_object:
-            box = _object_box(cut, bb)
+            box = _object_box(cut, bb, mine)
             nodes.append((cx, cy, "물건", box, "marker"))
+            # diegetic lettering on the object IS the marker (its box came
+            # back from _object_box): count it once, as the object, not
+            # again as a separate carrier over it
+            for t in mine:
+                tb = t.get("bbox")
+                if (str(t.get("kind") or "").lower() in ("sign", "title")
+                        and isinstance(tb, list) and len(tb) == 4
+                        and [float(v) for v in tb] == list(box)):
+                    used_t.add(str(t.get("id")))
         elif cut.get("bg") and not cut.get("characters") \
                 and str(cut.get("shot")) != "insert":
             nodes.append((cx, y1 + chh * 0.15, "배경",
@@ -258,7 +342,9 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
         side = ("L" if left > right * 1.8
                 else "R" if right > left * 1.8 else "C")
         band = int(cy * 3)
-        per_cut[n] = {"bb": bb, "nodes": nodes, "sig": (side, flat, band)}
+        per_cut[n] = {"bb": bb, "nodes": nodes, "sig": (side, flat, band),
+                      "outer": [float(v) for v in (lp.get("bbox") or bb)],
+                      "figs": figs}
 
     # the page as a whole: head SCALE, not face position. What a cut shows is
     # decided by how much of the frame the head fills: a close-up head is a
@@ -385,6 +471,64 @@ def composition_issues(conti: dict, project: dict) -> list[dict]:
                 f"{ib} sits to the left of the carrier before it - the "
                 "lettering runs backwards against the reading direction"))
 
+    # panel breakout: a DECLARED figure may cross its own frame into the
+    # neighbouring EMPTY space (emphasis, entrance, motion toward the
+    # reader) - never over another figure or lettering, never crowded,
+    # head stays in its own cut, at most two on a page. The direction is
+    # derived from where the body box crosses the frame, never declared.
+    breakouts = [(n, f) for n in sorted(per_cut)
+                 for f in per_cut[n].get("figs", []) if f.get("breakout")]
+    if len(breakouts) > 2:
+        out.append(issue(
+            "error", "character.breakout-too-many", f"page {page}",
+            f"{len(breakouts)} figures break out of their panels - at most "
+            "two per page, or the reading order dissolves"))
+    for n, f in breakouts:
+        outer = per_cut[n]["outer"]
+        body = [f["x"], f["y"], f["x"] + f["w"], f["y"] + f["h"]]
+        pieces = _outside_pieces(body, outer)
+        if not pieces:
+            continue
+        head = compose.head_box(f)
+        hcx, hcy = (head[0] + head[2]) / 2, (head[1] + head[3]) / 2
+        if not (outer[0] <= hcx <= outer[2] and outer[1] <= hcy <= outer[3]):
+            out.append(issue(
+                "error", "character.breakout-invades", f"page {page} panel {n}",
+                f"{f['id']}'s head leaves its own cut while breaking out - "
+                "the body may cross the frame, the head stays home"))
+        enemies: list[tuple[str, list[float]]] = []
+        for m, pc in per_cut.items():
+            if m == n:
+                continue
+            for g in pc.get("figs", []):
+                enemies.append((f"panel {m}'s {g['id']}",
+                                [g["x"], g["y"], g["x"] + g["w"], g["y"] + g["h"]]))
+            for t in texts_by_cut.get(m, []):
+                tb = t.get("bbox")
+                if isinstance(tb, list) and len(tb) == 4:
+                    enemies.append((str(t.get("id")), [float(v) for v in tb]))
+        hit: str | None = None
+        covered: list[list[float]] = []
+        for piece in pieces:
+            for label, eb in enemies:
+                if _overlap(piece, eb) > 1e-9:
+                    if hit is None:
+                        hit = label
+                    covered.append([max(piece[0], eb[0]), max(piece[1], eb[1]),
+                                    min(piece[2], eb[2]), min(piece[3], eb[3])])
+        if hit:
+            out.append(issue(
+                "error", "character.breakout-invades", f"page {page} panel {n}",
+                f"{f['id']} breaks out over {hit} - a breakout may cross "
+                "into empty space only, never over another figure or lettering"))
+        total_out = sum(area(p) for p in pieces)
+        share = _union_area(covered) / total_out if total_out > 0 else 0.0
+        if share > 0.10:
+            out.append(issue(
+                "error", "character.breakout-crowded", f"page {page} panel {n}",
+                f"{f['id']}'s breakout region is {share:.0%} covered by other "
+                "elements - break out into empty space (at most 10%)"))
+
     # the same side/row rhythm twice in a row is a flat page
     for a, b in zip(order, order[1:]):
         if per_cut[a]["sig"] == per_cut[b]["sig"]:
@@ -418,6 +562,7 @@ def page_balance_issues(conti: dict, project: dict) -> list[dict]:
         project.get("reading_direction", "rtl")
     cuts = {int(p.get("n", 0)): p for p in conti.get("panels", [])}
     boxes: list[list[float]] = []
+    obj_boxes: set[tuple[float, ...]] = set()
     for n, lp in mapping["assigned"].items():
         cut = cuts.get(n, {})
         bb = [float(v) for v in (lp.get("content_bbox") or lp.get("bbox"))]
@@ -426,10 +571,18 @@ def page_balance_issues(conti: dict, project: dict) -> list[dict]:
         is_object = (cut.get("object_at") not in (None, "", "outside")
                      or (str(cut.get("shot")) == "insert" and not cut.get("characters")))
         if is_object:
-            boxes.append(_object_box(cut, bb))
+            ob = _object_box(cut, bb, [t for t in conti.get("texts", [])
+                                       if int(t.get("panel_ref") or 0) == n])
+            if ob:
+                boxes.append(ob)
+                obj_boxes.add(tuple(round(float(v), 6) for v in ob))
     for t in conti.get("texts", []):
         b = t.get("bbox")
         if isinstance(b, list) and len(b) == 4:
+            # diegetic lettering already counted as its object above
+            if (str(t.get("kind") or "").lower() in ("sign", "title")
+                    and tuple(round(float(v), 6) for v in b) in obj_boxes):
+                continue
             boxes.append([float(v) for v in b])
     if not boxes:
         return out

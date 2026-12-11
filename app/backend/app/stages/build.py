@@ -1494,6 +1494,32 @@ def build_page(
             (project.get("prompt") or {}).get("replace_names_with_appearance"))
         caption = standalone_caption(cp.get("beat", ""), cards, cp.get("shot"),
                                      replace_names)
+        # the face the cut asks for, per staged figure: words for the model
+        # beside the silhouette the preview draws from the same field
+        expr_by_id = {str(f.get("id")): str(f.get("expression") or "")
+                      for f in (cp.get("figures") or []) if isinstance(f, dict)}
+        card_by_id = {str(c.get("id")): c for c in cards}
+        breakout_by_id = {str(f.get("id")): bool(f.get("breakout"))
+                          for f in (cp.get("figures") or []) if isinstance(f, dict)}
+        expr_phrases = []
+        for cid in named:
+            expr = expr_by_id.get(str(cid))
+            breaks = breakout_by_id.get(str(cid))
+            if (not expr or expr == "neutral") and not breaks:
+                continue
+            card = card_by_id.get(str(cid)) or {}
+            subj = str(card.get("prompt_subject") or "").strip()
+            who = (f"the {subj}" if subj
+                   else str(card.get("prompt_label") or "").strip() or str(cid))
+            if expr and expr != "neutral":
+                art = "an" if expr[:1] in "aeiou" else "a"
+                expr_phrases.append(f"{who} has {art} {expr} expression")
+            if breaks:
+                expr_phrases.append(
+                    f"{who} breaks out of the panel frame into the "
+                    "neighbouring empty space")
+        if expr_phrases:
+            caption = f"{caption} " + "; ".join(expr_phrases) + "."
         shape = lp.get("shape", "rectangular")
         tags: list[str] = []
         if shape and shape != "rectangular":

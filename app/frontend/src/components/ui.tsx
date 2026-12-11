@@ -100,7 +100,7 @@ export function IssueList({
   if (issues.length === 0) return null;
   const shown = limit === undefined ? issues : issues.slice(0, limit);
   return (
-    <div className="rows">
+    <div className="rows rows--grid">
       {shown.map((i, k) => (
         <div
           key={k}

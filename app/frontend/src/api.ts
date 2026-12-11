@@ -251,6 +251,11 @@ export interface Figure {
   facing?: "left" | "right" | "front";
   /** 1 = foreground, less = further back */
   depth?: number;
+  /** the face the cut asks for (neutral | smile | surprised | angry | sad | shy) */
+  expression?: string;
+  /** declared panel breakout: this figure crosses its frame into the
+      neighbouring empty space (drawn unclipped, over the next cut) */
+  breakout?: boolean;
 }
 
 /** A cut's reading job, read off the conti by the backend. */
@@ -266,6 +271,7 @@ export interface PanelMeta {
   beat?: string;
   bg?: string;
   object_at?: "top" | "bottom" | "left" | "right" | "center" | "outside";
+  object_scale?: number;
   ref_ids?: string[];
   purposes: string[];
   eyeline?: { subject?: string; dir?: string };
@@ -292,6 +298,8 @@ export interface PreviewShape {
   /** where the object/background sits in the cut when it is the subject;
       "outside" means keep it out of frame entirely (not shown to the reader) */
   object_at?: "top" | "bottom" | "left" | "right" | "center" | "outside";
+  /** the cut's object enlargement, as authored (the validator's object box) */
+  object_scale?: number;
   /** the cut's referenced entities: characters and objects/props */
   ref_ids?: string[];
   /** the conti's planned text order for this cut (text ids) */
@@ -300,6 +308,8 @@ export interface PreviewShape {
   characters?: string[];
   /** the conti's shot for a panel: insert means the object is the subject */
   shot?: string;
+  /** the conti's camera angle for a panel (level | high | low | ...) */
+  angle?: string;
   // text
   style?: "balloon" | "rect" | "plain" | "thought";
   text?: string;
@@ -312,6 +322,9 @@ export interface PreviewShape {
   beats?: string[];
   /** the conti text this shape was compiled from (for validator overlays) */
   ref?: string;
+  /** that conti text's kind (dialogue/narration/sfx/sign/...), for overlays
+      that must judge diegetic lettering the way the validator does */
+  text_kind?: string;
   /** the first balloon of a connected group this one joins */
   chain?: string;
   /** the speaker's character id, from the conti text */

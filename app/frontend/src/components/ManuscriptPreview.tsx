@@ -31,18 +31,20 @@ function sceneMarkers(
   if (s.kind !== "panel") return [];
   const out: SceneMarker[] = [];
   const cx = s.x + s.w / 2;
-  const cy = s.y + s.h / 2;
   const figs = s.figures ?? [];
   // an object is the subject only when the conti says so explicitly, or when
   // the cut is an insert with no character in it. A character cut that merely
-  // mentions a prop in ref_ids is still a character cut.
+  // mentions a prop in ref_ids is still a character cut. This must match the
+  // validator's object node exactly: the panel tag is OBJ by default on every
+  // drawn panel, so gating on it invents a diamond (and a phantom reading
+  // step) on figure-free cuts that carry no object at all.
   const wantsObject =
     (s.object_at === "center" ||
       s.object_at === "top" ||
       s.object_at === "bottom" ||
       s.object_at === "left" ||
       s.object_at === "right" ||
-      (s.tag === "OBJ" && figs.length === 0)) &&
+      (s.shot === "insert" && figs.length === 0)) &&
     s.object_at !== "outside";
   // a background is the subject only when no character carries the cut: a
   // two-person dialogue in a train car is a character scene, not a background
@@ -112,19 +114,56 @@ function sceneMarkers(
     });
   }
   if (wantsObject) {
-    // an object cut puts its subject in the centre of the cut. The lettering
-    // moves aside (left/right); the object never slides up or down to make room.
+    // the object sits where object_at puts it (center by default, side when
+    // the lettering needs the middle); the lettering keeps clear of its box.
     // One marker ratio on every cut. Its size follows the page width, never
     // the cut: the diamond is not squeezed or stretched to fit the panel.
-    const ow = pageWidth * 0.16;
-    const oh = ow;
+    let ow = pageWidth * 0.16;
+    let oh = ow;
+    const at = s.object_at || "center";
+    const fx = at === "left" ? 0.28 : at === "right" ? 0.72 : 0.5;
+    const fy = at === "top" ? 0.28 : at === "bottom" ? 0.72 : 0.5;
+    let ocx = Math.min(Math.max(s.x + s.w * fx, s.x + ow / 2), s.x + s.w - ow / 2);
+    let ocy = Math.min(Math.max(s.y + s.h * fy, s.y + oh / 2), s.y + s.h - oh / 2);
+    // Diegetic lettering sits INSIDE the object (the words on a screen are
+    // part of the screen): the marker belongs on the text itself. Judge
+    // containment against the validator's object box (same caps and
+    // object_scale), not against this fixed-size diamond - a small diamond
+    // barely overlaps a large screen text even when the text is inside
+    // the object, and the marker then floats apart from its own words.
+    {
+      const pageH = pageWidth * (1408 / 992);
+      const cwR = s.w / pageWidth;
+      const chhR = s.h / pageH;
+      const scale = Math.max(0.1, s.object_scale || 1);
+      const owPx = Math.min(220 / 992, Math.max(90 / 992, cwR * 0.4)) * scale * pageWidth;
+      const ohPx = Math.min(160 / 1408, Math.max(70 / 1408, chhR * 0.45)) * scale * pageH;
+      let bcx = s.x + s.w * fx;
+      let bcy = s.y + s.h * fy;
+      if (owPx < s.w) bcx = Math.min(Math.max(bcx, s.x + owPx / 2), s.x + s.w - owPx / 2);
+      if (ohPx < s.h) bcy = Math.min(Math.max(bcy, s.y + ohPx / 2), s.y + s.h - ohPx / 2);
+      for (const t of texts) {
+        if (t.kind !== "text" || (t.text_kind !== "sign" && t.text_kind !== "title")) continue;
+        const ox = Math.max(0, Math.min(t.x + t.w, bcx + owPx / 2) - Math.max(t.x, bcx - owPx / 2));
+        const oy = Math.max(0, Math.min(t.y + t.h, bcy + ohPx / 2) - Math.max(t.y, bcy - ohPx / 2));
+        if (t.w > 0 && t.h > 0 && (ox * oy) / (t.w * t.h) > 0.5) {
+          // the words sit inside the object: draw the marker at the
+          // object's own size, centred on the text it contains
+          ocx = t.x + t.w / 2;
+          ocy = t.y + t.h / 2;
+          ow = owPx;
+          oh = ohPx;
+          break;
+        }
+      }
+    }
     out.push({
-      x: cx - ow / 2,
-      y: cy - oh / 2,
+      x: ocx - ow / 2,
+      y: ocy - oh / 2,
       w: ow,
       h: oh,
-      lx: cx - 34,
-      ly: cy - 11,
+      lx: ocx - 34,
+      ly: ocy - 11,
       label: "물건",
       shape: "object",
     });
@@ -144,6 +183,117 @@ function sceneMarkers(
  * comes from the prompt, so the page can be judged before anything is drawn.
  */
 
+/** One staged figure as drawn on the sheet: head, name, declared
+    expression, shoulders and legs. Used clipped inside its panel and
+    unclipped in the breakout layer above neighbouring panels. */
+function FigureGlyph({ f, fill }: { f: Figure; fill: string }) {
+  const headR = f.w * 0.17;
+  const cx = f.x + f.w / 2;
+  const top = f.y;
+  const hy = top + headR;
+  const sh = top + headR * 2.3;
+  const hip = top + f.h * 0.6;
+  const foot = top + f.h;
+  const dir = f.facing === "left" ? -1 : f.facing === "right" ? 1 : 0;
+  const mouth = mouthOf(f);
+  const expr = f.expression || "neutral";
+  return (
+    <g opacity={0.34 * (f.depth ?? 1)} fill={fill}>
+      <circle cx={cx} cy={hy} r={headR} />
+      <text
+        x={cx}
+        y={hy - headR * 0.35}
+        textAnchor="middle"
+        fontSize={Math.max(6, headR * 0.25)}
+        fontFamily="var(--font-mono)"
+        fill="var(--fg)"
+        stroke="var(--surface)"
+        strokeWidth={Math.max(1.5, headR * 0.1)}
+        paintOrder="stroke"
+      >
+        {f.id}
+      </text>
+      {expr === "surprised" ? (
+        <ellipse cx={mouth.x} cy={mouth.y} rx={headR * 0.16} ry={headR * 0.24} fill="var(--surface)" />
+      ) : expr === "angry" ? (
+        <polyline
+          points={`${mouth.x - headR * 0.24},${mouth.y + headR * 0.08} ${mouth.x - headR * 0.08},${mouth.y - headR * 0.06} ${mouth.x + headR * 0.08},${mouth.y + headR * 0.08} ${mouth.x + headR * 0.24},${mouth.y - headR * 0.06}`}
+          fill="none"
+          stroke="var(--surface)"
+          strokeWidth={Math.max(1, headR * 0.09)}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : expr === "smile" || expr === "shy" ? (
+        <path
+          d={`M ${mouth.x - headR * 0.22} ${mouth.y - headR * 0.04} Q ${mouth.x} ${mouth.y + headR * 0.2} ${mouth.x + headR * 0.22} ${mouth.y - headR * 0.04}`}
+          fill="none"
+          stroke="var(--surface)"
+          strokeWidth={Math.max(1, headR * 0.09)}
+          strokeLinecap="round"
+        />
+      ) : expr === "sad" ? (
+        <path
+          d={`M ${mouth.x - headR * 0.22} ${mouth.y + headR * 0.1} Q ${mouth.x} ${mouth.y - headR * 0.14} ${mouth.x + headR * 0.22} ${mouth.y + headR * 0.1}`}
+          fill="none"
+          stroke="var(--surface)"
+          strokeWidth={Math.max(1, headR * 0.09)}
+          strokeLinecap="round"
+        />
+      ) : (
+        <line
+          x1={mouth.x - headR * 0.22}
+          y1={mouth.y}
+          x2={mouth.x + headR * 0.22}
+          y2={mouth.y}
+          stroke="var(--surface)"
+          strokeWidth={Math.max(1, headR * 0.09)}
+          strokeLinecap="round"
+        />
+      )}
+      {expr === "angry" && (
+        <g stroke="var(--surface)" strokeWidth={Math.max(1, headR * 0.09)} strokeLinecap="round">
+          <line x1={cx - headR * 0.55} y1={hy - headR * 0.44} x2={cx - headR * 0.18} y2={hy - headR * 0.26} />
+          <line x1={cx + headR * 0.55} y1={hy - headR * 0.44} x2={cx + headR * 0.18} y2={hy - headR * 0.26} />
+        </g>
+      )}
+      {expr === "sad" && (
+        <g stroke="var(--surface)" strokeWidth={Math.max(1, headR * 0.09)} strokeLinecap="round">
+          <line x1={cx - headR * 0.55} y1={hy - headR * 0.26} x2={cx - headR * 0.18} y2={hy - headR * 0.44} />
+          <line x1={cx + headR * 0.55} y1={hy - headR * 0.26} x2={cx + headR * 0.18} y2={hy - headR * 0.44} />
+        </g>
+      )}
+      {expr === "surprised" && (
+        <g stroke="var(--surface)" strokeWidth={Math.max(1, headR * 0.09)} strokeLinecap="round" fill="none">
+          <path d={`M ${cx - headR * 0.52} ${hy - headR * 0.34} Q ${cx - headR * 0.34} ${hy - headR * 0.48} ${cx - headR * 0.16} ${hy - headR * 0.34}`} />
+          <path d={`M ${cx + headR * 0.16} ${hy - headR * 0.34} Q ${cx + headR * 0.34} ${hy - headR * 0.48} ${cx + headR * 0.52} ${hy - headR * 0.34}`} />
+        </g>
+      )}
+      {expr === "shy" && (
+        <g fill="#f3a6b8" opacity={0.85}>
+          <ellipse cx={cx - headR * 0.5} cy={hy + headR * 0.22} rx={headR * 0.17} ry={headR * 0.1} />
+          <ellipse cx={cx + headR * 0.5} cy={hy + headR * 0.22} rx={headR * 0.17} ry={headR * 0.1} />
+        </g>
+      )}
+      {dir !== 0 && (
+        <polygon
+          points={`${cx + dir * headR * 0.92},${hy - headR * 0.05}
+                   ${cx + dir * headR * 1.3},${hy + headR * 0.28}
+                   ${cx + dir * headR * 0.9},${hy + headR * 0.45}`}
+        />
+      )}
+      <path
+        d={`M ${cx - f.w * 0.3} ${sh}
+            Q ${cx} ${sh - headR * 0.85} ${cx + f.w * 0.3} ${sh}
+            L ${cx + f.w * 0.22} ${hip}
+            L ${cx - f.w * 0.22} ${hip} Z`}
+      />
+      <rect x={cx - f.w * 0.19} y={hip} width={f.w * 0.16} height={foot - hip} rx={f.w * 0.05} />
+      <rect x={cx + f.w * 0.03} y={hip} width={f.w * 0.16} height={foot - hip} rx={f.w * 0.05} />
+    </g>
+  );
+}
+
 interface Props {
   model: PreviewModel;
   showBorders?: boolean;
@@ -156,6 +306,10 @@ interface Props {
   showFigures?: boolean;
   /** number every element in reading order and tie the numbers with a line */
   showOrder?: boolean;
+  /** the six-colour reading of the sheet (figures tinted per character,
+      balloons blue, SFX orange, objects green, perspective guides in
+      purple). A view aid only - it never feeds a validator. */
+  colorCode?: boolean;
   /** conti text ids the validator reports on this page: drawn in red */
   badRefs?: string[];
   /** cut numbers the validator reports on this page: drawn in red */
@@ -177,6 +331,7 @@ export default function ManuscriptPreview({
   showHex = false,
   showFigures = true,
   showOrder = false,
+  colorCode = false,
   badRefs = [],
   badCuts = [],
   selected = null,
@@ -185,6 +340,11 @@ export default function ManuscriptPreview({
   maxHeight = "72vh",
 }: Props) {
   const { width, height, shapes } = model;
+  const charColors = new Map(
+    [...new Set(shapes.flatMap((s) => (s.kind === "panel" ? (s.figures ?? []).map((f) => f.id) : [])))]
+      .sort()
+      .map((id, i) => [id, CHAR_COLORS[i % CHAR_COLORS.length]] as const),
+  );
   const dir = reading ?? model.reading;
   // the page's reading origin (top-right for RTL, top-left for LTR): the
   // empty ring the path starts from. Declared here so the renderer sees it.
@@ -337,12 +497,22 @@ export default function ManuscriptPreview({
     for (const p of cols.flatMap((c) => c.ps).sort((a, b) => (a.n ?? 0) - (b.n ?? 0))) {
       const heads = p.figures ?? [];
       const mine = texts.filter((t) => owner.get(t.id) === p.n);
-      // the markers for the background/object the reader must see come first
-      // in the cut, at the place each will actually be drawn
-      const items: { x: number; y: number; label: string; panel?: number }[] =
-        sceneMarkers(p, mine, width).map((m) => ({ x: m.lx + 34, y: m.ly + 11, label: m.label, panel: p.n }));
       const usedH = new Set<string>();
       const usedT = new Set<number>();
+      // The numbered chain is the validator's chain, or the overlay would
+      // draw reversals the checker cannot see (and hide ones it can): the
+      // scene marker leads the cut, at the node the validator uses - the
+      // object centre, or the background anchor (panel centre, 15% down) -
+      // then the cut's own beats order follows. The drawn marker label keeps
+      // its placed position; only the chain point moves.
+      const items: { x: number; y: number; label: string; panel?: number; ref?: string }[] = [];
+      items.push(
+        ...sceneMarkers(p, mine, width).map((m) =>
+          m.shape === "bg"
+            ? { x: p.x + p.w / 2, y: p.y + p.h * 0.15, label: m.label, panel: p.n }
+            : { x: m.lx + 34, y: m.ly + 11, label: m.label, panel: p.n },
+        ),
+      );
       // the cut's own order, when the conti declares one: a figure id, or
       // "text" for the next lettering item - so a description of the character
       // before the line puts the figure first, a line before it the balloon
@@ -351,7 +521,7 @@ export default function ManuscriptPreview({
           const t = mine.find((x) => !usedT.has(x.id));
           if (!t) continue;
           usedT.add(t.id);
-          items.push({ x: t.x + t.w / 2, y: t.y + t.h / 2, label: label(t), panel: p.n });
+          items.push({ x: t.x + t.w / 2, y: t.y + t.h / 2, label: label(t), panel: p.n, ref: t.ref });
         } else {
           const f = heads.find((h) => h.id === b && !usedH.has(h.id));
           if (!f) continue;
@@ -376,7 +546,7 @@ export default function ManuscriptPreview({
           items.push({ x: f.x + f.w / 2, y: f.y + f.w * 0.17, label: "인물", panel: p.n });
         }
         usedT.add(t.id);
-        items.push({ x: t.x + t.w / 2, y: t.y + t.h / 2, label: label(t), panel: p.n });
+        items.push({ x: t.x + t.w / 2, y: t.y + t.h / 2, label: label(t), panel: p.n, ref: t.ref });
       }
       const charRank = new Map((p.characters ?? []).map((id, i) => [id, i]));
       const dlgRank = new Map((p.dialogue ?? []).map((id, i) => [id, i]));
@@ -388,7 +558,7 @@ export default function ManuscriptPreview({
         ...mine
           .filter((t) => !usedT.has(t.id))
           .sort((a, b) => (dlgRank.get(a.ref ?? "") ?? 99) - (dlgRank.get(b.ref ?? "") ?? 99))
-          .map((t) => ({ x: t.x + t.w / 2, y: t.y + t.h / 2, label: label(t), panel: p.n })),
+          .map((t) => ({ x: t.x + t.w / 2, y: t.y + t.h / 2, label: label(t), panel: p.n, ref: t.ref })),
       ];
       items.push(...rest);
       if (!items.length) {
@@ -507,6 +677,30 @@ export default function ManuscriptPreview({
           : isSel
             ? "var(--primary)"
             : "var(--panel-ink)";
+        // vanishing point for the perspective guides (colour-code view).
+        // The VP sits ON the horizon, and the horizon follows the camera:
+        // level -> frame centre; high angle (looking down) -> horizon rises
+        // toward the top; low angle (looking up) -> horizon sinks toward
+        // the bottom; dutch -> the horizon itself tilts. A fixed fraction
+        // unrelated to the angle would be a meaningless dot.
+        const vp = (() => {
+          if (!colorCode || !s.angle) return null;
+          // a vanishing point only means something where the cut actually
+          // shows space: establishing/wide cuts with a ground plane and a
+          // horizon. A close-up or an insert (a face, a phone screen) has
+          // no depth structure to converge - drawing guides there is noise
+          const shotKey = (s.shot || "").toLowerCase();
+          if (!["establishing", "establish", "wide", "full", "medium_wide", "wide_shot"].includes(shotKey)) return null;
+          const cx = s.x + s.w / 2;
+          switch (s.angle) {
+            case "high": return { x: cx, y: s.y + s.h * 0.22, tilt: 0 };
+            case "low": return { x: cx, y: s.y + s.h * 0.78, tilt: 0 };
+            case "dutch": return { x: s.x + s.w * 0.62, y: s.y + s.h * 0.38, tilt: -0.27 };
+            case "level": return { x: cx, y: s.y + s.h * 0.5, tilt: 0 };
+            case "over_shoulder": return { x: cx, y: s.y + s.h * 0.5, tilt: 0 };
+            default: return null;
+          }
+        })();
         const sw = bad ? 3 : isSel ? 5 : s.kind === "panel" ? 2 : 2;
 
         if (s.kind === "panel") {
@@ -538,7 +732,7 @@ export default function ManuscriptPreview({
               {/* where the reader must see a background or an object: the
                   marker uses the same silhouette formula as the figures -
                   same ink, same opacity, no border or dashed symbol */}
-              {showBorders && showFigures && sceneMarkers(s, shapes, width).map((m, i) => (
+              {showFigures && sceneMarkers(s, shapes, width).map((m, i) => (
                 <g key={`marker-${i}`}>
                   {m.shape === "bg" ? (
                     <rect
@@ -552,7 +746,7 @@ export default function ManuscriptPreview({
                   ) : (
                     <polygon
                       points={`${m.x + m.w / 2},${m.y} ${m.x + m.w},${m.y + m.h / 2} ${m.x + m.w / 2},${m.y + m.h} ${m.x},${m.y + m.h / 2}`}
-                      fill="var(--fg-muted)"
+                      fill={colorCode ? "#2e9e5b" : "var(--fg-muted)"}
                       opacity={0.34}
                     />
                   )}
@@ -571,6 +765,26 @@ export default function ManuscriptPreview({
                   </text>
                 </g>
               ))}
+              {vp && (
+                <g pointerEvents="none">
+                  {/* the horizon itself: the line the VP lies on */}
+                  <line
+                    x1={s.x}
+                    y1={vp.y - vp.tilt * (vp.x - s.x)}
+                    x2={s.x + s.w}
+                    y2={vp.y + vp.tilt * (s.x + s.w - vp.x)}
+                    stroke="#8b5cf6"
+                    strokeWidth={1.6}
+                    opacity={0.8}
+                  />
+                  <g stroke="#8b5cf6" strokeWidth={1.4} opacity={0.55} strokeDasharray="6 4">
+                    {([[s.x, s.y], [s.x + s.w, s.y], [s.x, s.y + s.h], [s.x + s.w, s.y + s.h]] as const).map(([x2, y2], i) => (
+                      <line key={`vp-${i}`} x1={vp.x} y1={vp.y} x2={x2} y2={y2} />
+                    ))}
+                  </g>
+                  <circle cx={vp.x} cy={vp.y} r={3} fill="#8b5cf6" />
+                </g>
+              )}
               {/* figures stand where the shot and eyeline put them; a body may
                   run past the frame and is cropped by the cut, not shrunk */}
               {showFigures && s.figures?.length ? (
@@ -581,61 +795,9 @@ export default function ManuscriptPreview({
                     </clipPath>
                   </defs>
                   <g clipPath={`url(#panel-clip-${s.id})`}>
-                    {s.figures.map((f) => {
-                      const headR = f.w * 0.17;
-                      const cx = f.x + f.w / 2;
-                      const top = f.y;
-                      const hy = top + headR;
-                      const sh = top + headR * 2.3;
-                      const hip = top + f.h * 0.6;
-                      const foot = top + f.h;
-                      const dir = f.facing === "left" ? -1 : f.facing === "right" ? 1 : 0;
-                      const mouth = mouthOf(f);
-                      return (
-                        <g key={f.id} opacity={0.34 * (f.depth ?? 1)} fill="var(--fg-muted)">
-                          <circle cx={cx} cy={hy} r={headR} />
-                          {/* who it is, on the forehead */}
-                          <text
-                            x={cx}
-                            y={hy - headR * 0.35}
-                            textAnchor="middle"
-                            fontSize={Math.max(6, headR * 0.25)}
-                            fontFamily="var(--font-mono)"
-                            fill="var(--fg)"
-                            stroke="var(--surface)"
-                            strokeWidth={Math.max(1.5, headR * 0.1)}
-                            paintOrder="stroke"
-                          >
-                            {f.id}
-                          </text>
-                          {/* the mouth: below the nose, the tail's target */}
-                          <line
-                            x1={mouth.x - headR * 0.22}
-                            y1={mouth.y}
-                            x2={mouth.x + headR * 0.22}
-                            y2={mouth.y}
-                            stroke="var(--surface)"
-                            strokeWidth={Math.max(1, headR * 0.09)}
-                            strokeLinecap="round"
-                          />
-                          {dir !== 0 && (
-                            <polygon
-                              points={`${cx + dir * headR * 0.92},${hy - headR * 0.05}
-                                       ${cx + dir * headR * 1.3},${hy + headR * 0.28}
-                                       ${cx + dir * headR * 0.9},${hy + headR * 0.45}`}
-                            />
-                          )}
-                          <path
-                            d={`M ${cx - f.w * 0.3} ${sh}
-                                Q ${cx} ${sh - headR * 0.85} ${cx + f.w * 0.3} ${sh}
-                                L ${cx + f.w * 0.22} ${hip}
-                                L ${cx - f.w * 0.22} ${hip} Z`}
-                          />
-                          <rect x={cx - f.w * 0.19} y={hip} width={f.w * 0.16} height={foot - hip} rx={f.w * 0.05} />
-                          <rect x={cx + f.w * 0.03} y={hip} width={f.w * 0.16} height={foot - hip} rx={f.w * 0.05} />
-                        </g>
-                      );
-                    })}
+                    {s.figures.filter((f) => !f.breakout).map((f) => (
+                      <FigureGlyph key={f.id} f={f} fill={colorCode ? (charColors.get(f.id) ?? "var(--fg-muted)") : "var(--fg-muted)"} />
+                    ))}
                   </g>
                 </>
               ) : null}
@@ -738,7 +900,7 @@ export default function ManuscriptPreview({
                         gap: 0,
                         textAlign: "center",
                         font: `${plain ? 900 : 500} ${fs}px/${vertical ? 1.15 : 1.3} var(--font-sans)`,
-                        color: "var(--panel-ink)",
+                        color: colorCode && s.text_kind === "sfx" ? "#e0670f" : "var(--panel-ink)",
                         overflow: "visible",
                         padding: 0,
                         // the balloon's own width is the wrap width: the words
@@ -792,6 +954,15 @@ export default function ManuscriptPreview({
           </g>
         );
       })}
+
+      {/* declared breakouts: drawn unclipped over the neighbouring panels,
+          after every panel group so the figure crosses the frame into the
+          empty space it was declared to cross into */}
+      {showFigures && shapes.flatMap((s) => s.kind === "panel"
+        ? (s.figures ?? []).filter((f) => f.breakout).map((f) => (
+            <FigureGlyph key={`bo-${s.id}-${f.id}`} f={f} fill={colorCode ? (charColors.get(f.id) ?? "var(--fg-muted)") : "var(--fg-muted)"} />
+          ))
+        : [])}
 
       {/* connected balloons: a long line split into pieces is joined, not
           left as two unrelated balloons */}
@@ -852,12 +1023,26 @@ export default function ManuscriptPreview({
             const p = order[i - 1];
             // A row reset goes back to the reading side (RTL: left -> right).
             // That is the required move between cuts, not a reversal. An X is
-            // only for a move that doubles back INSIDE one cut.
+            // only for a move that doubles back INSIDE one cut, judged with
+            // the validator's own reversal test (tolerance = 5% of the cut
+            // width; a drop of a quarter cut height or more is a new row,
+            // unless the step leaves a figure sideways) - an X the checker
+            // cannot reproduce is a false alarm, not a finding.
             if (p.panel === undefined || p.panel !== o.panel) return null;
             const dx = o.x - p.x;
             const dy = o.y - p.y;
-            const reversed = dir === "ltr" ? dx < -8 : dx > 8;
-            if (!reversed || Math.abs(dx) < Math.abs(dy) * 0.5) return null;
+            const ps = shapes.find((s) => s.kind === "panel" && s.n === o.panel);
+            const tolX = Math.max(width * 0.006, (ps?.w ?? 0) * 0.05);
+            const back = dir === "ltr" ? dx < -tolX : dx > tolX;
+            if (!back) return null;
+            // the cut's first step leaves its scene marker: no row came
+            // before it, so a big drop is not a row reset there either
+            const firstFromMarker =
+              (i < 2 || order[i - 2].panel !== p.panel)
+              && (p.label === "배경" || p.label === "물건");
+            if (!(firstFromMarker
+                  || Math.abs(dy) < (ps?.h ?? 0) * 0.25
+                  || (p.label === "인물" && Math.abs(dx) > Math.abs(dy)))) return null;
             const mx = (p.x + o.x) / 2;
             const my = (p.y + o.y) / 2;
             return (
@@ -913,10 +1098,16 @@ export default function ManuscriptPreview({
       )}
       </svg>
       {/* the balloons: comicaljs owns the text, the outline, the shape and the tail */}
-      <ComicalBalloons model={model} showLettering={showLettering} />
+      <ComicalBalloons model={model} showLettering={showLettering} colorCode={colorCode} />
     </div>
   );
 }
+
+/** Colour-code palette: one hue per character on the page, assigned in
+    sorted-id order so two figures sharing a cut never collide. Display
+    only - never a validator input. */
+const CHAR_COLORS = ["#e5484d", "#3e7cb1", "#2e9e5b", "#e8930c",
+                     "#8b5cf6", "#d64570", "#0ea5a4", "#b7791f"];
 
 /** Where the mouth is: below the nose, on the side the figure faces. */
 function mouthOf(f: Figure): { x: number; y: number } {

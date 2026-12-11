@@ -45,26 +45,33 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
     panels = {n: lp.get("bbox") for n, lp in mapping["assigned"].items()}
     cuts = {int(p.get("n", 0)): p for p in conti.get("panels", [])}
     rd = _reading(conti, project)
-    # an object cut keeps its subject in the middle; only the lettering may
-    # move left/right to make room. The object never slides up or down, and the
-    # lettering never sits on top of the centred object.
+    # an object cut's subject sits where object_at puts it (center by
+    # default, left/right/top/bottom when the layout needs the room); the
+    # lettering keeps clear of the object box wherever it is. A centred
+    # object additionally pins the lettering to its axis (left/right only).
     for n, lp in mapping["assigned"].items():
         cut = cuts.get(n, {})
         is_object = bool(cut.get("object_at")) or (
             str(cut.get("shot")) == "insert" and not cut.get("characters"))
         if not is_object:
             continue
-        if cut.get("object_at") and cut["object_at"] != "center":
-            out.append(issue(
-                "error", "object.not-centre", f"panel {n}",
-                "the object is the cut's subject - it must sit in the middle "
-                "(the lettering moves left/right, not the object up/down)"))
         base = lp.get("content_bbox") or panels[n]
         cw = float(base[2]) - float(base[0])
         chh = float(base[3]) - float(base[1])
         cx = (float(base[0]) + float(base[2])) / 2
         cy = (float(base[1]) + float(base[3])) / 2
-        zone = [cx - cw * 0.18, cy - chh * 0.25, cx + cw * 0.18, cy + chh * 0.25]
+        at = str(cut.get("object_at") or "center")
+        from .composition import _diegetic_box, _object_box
+        panel_texts = [t for t in conti.get("texts", [])
+                       if int(t.get("panel_ref") or 0) == n]
+        synth = _object_box(cut, [float(v) for v in base])
+        die = _diegetic_box(synth, panel_texts) if synth else None
+        if at in ("left", "right", "top", "bottom"):
+            zone = die or synth
+        else:
+            # diegetic lettering on the object is the object: keep clear of
+            # its own box, not of the synthetic centre zone
+            zone = die or [cx - cw * 0.18, cy - chh * 0.25, cx + cw * 0.18, cy + chh * 0.25]
         for t in conti.get("texts", []):
             if int(t.get("panel_ref") or 0) != n:
                 continue
@@ -76,10 +83,10 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
             if overlap(tb, zone) > 0.15 * area(tb):
                 out.append(issue(
                     "error", "text.covers-object", str(t.get("id")),
-                    "the lettering covers the centred object - move it to the "
-                    "left or right of the object, keeping the same height"))
+                    "the lettering covers the object - move it clear of the "
+                    "object box (or move the object with object_at)"))
             tcy = (float(tb[1]) + float(tb[3])) / 2
-            if abs(tcy - cy) > chh * 0.22:
+            if at in ("center", "") and abs(tcy - cy) > chh * 0.22:
                 out.append(issue(
                     "error", "text.off-object-axis", str(t.get("id")),
                     "the lettering sits above/below the object - it may move "
@@ -216,6 +223,46 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
                         f"the sound effect sits under '{other.get('id')}' - "
                         "draw it on the art, clear of lettering"))
                     break
+            # an SFX belongs to its source: in an object cut the effect sits
+            # with the object (before it or after it in the reading path is
+            # fine), but no unrelated entity may intervene between the object
+            # and its effect - a narration box or a person's head lying
+            # between them separates the sound from what made it.
+            if panel_n is not None:
+                cut_sfx = cuts.get(panel_n, {})
+                if cut_sfx.get("object_at") not in (None, "", "outside"):
+                    from .composition import _object_box
+                    base_sfx = mapping["assigned"][panel_n].get("content_bbox") or panels[panel_n]
+                    ob = _object_box(cut_sfx, [float(v) for v in base_sfx],
+                                     [t for t in conti.get("texts", [])
+                                      if int(t.get("panel_ref") or 0) == panel_n])
+                    if ob:
+                        ocx = (ob[0] + ob[2]) / 2
+                        scx = (float(box[0]) + float(box[2])) / 2
+                        lo_x, hi_x = min(ocx, scx), max(ocx, scx)
+                        intervening = []
+                        for h in heads:
+                            if h["panel"] != panel_n:
+                                continue
+                            hcx = (float(h["bbox"][0]) + float(h["bbox"][2])) / 2
+                            if lo_x < hcx < hi_x:
+                                intervening.append(str(h["id"]))
+                        for t2 in conti.get("texts", []):
+                            if int(t2.get("panel_ref") or 0) != panel_n:
+                                continue
+                            if str(t2.get("kind") or "").lower() != "narration":
+                                continue
+                            nb = t2.get("bbox")
+                            if isinstance(nb, list) and len(nb) == 4:
+                                ncx = (float(nb[0]) + float(nb[2])) / 2
+                                if lo_x < ncx < hi_x:
+                                    intervening.append(str(t2.get("id")))
+                        if intervening:
+                            out.append(issue(
+                                "error", "flow.sfx-past-other", ref,
+                                f"the effect sits beyond {intervening[0]} from its "
+                                "object - keep the effect with its source, with "
+                                "nothing unrelated between them"))
             continue
         for h in heads:
             if panel_n is not None and h["panel"] != panel_n:
@@ -226,6 +273,72 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
                 out.append(issue(
                     "error", "text.covers-figure", ref,
                     f"lettering overlaps {h['id']}'s face in panel {h['panel']}"))
+        # a speaker's balloon must not cross over the interlocutor: with the
+        # speaker and the other person both in the cut, a balloon placed
+        # beyond the other head (farther along the reading direction than
+        # them, on the opposite side of them from the speaker) makes the
+        # reader meet the wrong person first. The speaker <-> own-balloon
+        # order itself is free - either numbering, either side - crossing
+        # the other person is not.
+        # only the speaker's FIRST balloon in the cut anchors them; later
+        # balloons of the same speaker may continue past the interlocutor
+        _spk = str(src.get("speaker") or "")
+        _first_of_spk = not any(
+            str(t2.get("speaker") or "") == _spk
+            and int(t2.get("panel_ref") or 0) == panel_n
+            and str(t2.get("kind") or "").lower() in ("dialogue", "thought", "shout")
+            for t2 in (conti.get("texts") or [])[:i]) if _spk else False
+        if (panel_n is not None and _first_of_spk
+                and str(src.get("kind") or "").lower() in ("dialogue", "thought", "shout")
+                and str(src.get("speaker") or "")):
+            spk = str(src.get("speaker"))
+            mine = [h for h in heads if h["panel"] == panel_n and h["id"] == spk]
+            others_h = [h for h in heads if h["panel"] == panel_n and h["id"] != spk]
+            if mine and others_h:
+                scx = (float(mine[0]["bbox"][0]) + float(mine[0]["bbox"][2])) / 2
+                bcx = (float(box[0]) + float(box[2])) / 2
+                for oh in others_h:
+                    ocx = (float(oh["bbox"][0]) + float(oh["bbox"][2])) / 2
+                    if rd != "ltr":
+                        beyond = scx > ocx and bcx < ocx
+                    else:
+                        beyond = scx < ocx and bcx > ocx
+                    if beyond:
+                        out.append(issue(
+                            "error", "flow.balloon-past-other", ref,
+                            f"the balloon sits beyond {oh['id']} from its speaker "
+                            f"{spk} - the reader meets the wrong person first; "
+                            "keep the balloon on the speaker's side of the "
+                            "interlocutor (renumber beats or move the balloon)"))
+                        break
+        # balloons stack from the top of the cut downward: a balloon that
+        # sits entirely below its speaker's head while the top of the cut is
+        # still free buries the line under the art. Lower placement is only
+        # for stacking - when another balloon already occupies the top, or
+        # as a chained continuation. Beside the head is fine; under it is not.
+        if (panel_n is not None
+                and str(src.get("kind") or "").lower() in ("dialogue", "thought", "shout")
+                and str(src.get("speaker") or "")
+                and not str(src.get("chain") or "")):
+            spk2 = str(src.get("speaker"))
+            mine2 = [h for h in heads if h["panel"] == panel_n and h["id"] == spk2]
+            if mine2:
+                hb = mine2[0]["bbox"]
+                if float(box[1]) > float(hb[3]):
+                    top_taken = any(
+                        str(t2.get("id")) != ref
+                        and int(t2.get("panel_ref") or 0) == panel_n
+                        and str(t2.get("kind") or "").lower() in ("dialogue", "thought", "shout")
+                        and isinstance(t2.get("bbox"), list) and len(t2.get("bbox")) == 4
+                        and float(t2["bbox"][1]) < float(hb[1])
+                        for t2 in (conti.get("texts") or []))
+                    if not top_taken:
+                        out.append(issue(
+                            "error", "flow.balloon-below-speaker", ref,
+                            f"the balloon sits entirely below {spk2}'s head while "
+                            "the top of the cut is free - balloons stack from "
+                            "the top of the panel downward; move the balloon up "
+                            "(or move the figure) instead of burying the line"))
         # in a two-shot a balloon laid over both bodies hides the scene: the
         # reader must still see the two people speak to each other
         if panel_n is not None and not sfx:
@@ -332,7 +445,8 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
                     "read in the opposite order - move the boxes to match the "
                     "planned sequence"))
     # reading flow covers EVERY node in the cut, not only dialogue: the
-    # background/object marker, each figure, and each carrier. The chain is a
+    # background/object marker, each figure, and each carrier of every kind
+    # (narration, sfx, thought, sign, title included). The chain is a
     # mirrored Z (RTL right-to-left/top-to-bottom, LTR the mirror); a move
     # upward or back across the reading direction is an error.
     reading = (conti.get("layout") or {}).get("reading") or \
@@ -351,15 +465,41 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
         head_by_id = {f["id"]: compose.head_box(f) for f in figs}
         used: set[str] = set()
         nodes: list[tuple[float, float, str]] = []
-        # markers: the object/background the cut is about
+        # markers: the object/background the cut is about. The object marker
+        # sits where object_at actually places the object, not at the centre.
         if (cut.get("object_at") not in (None, "", "outside")
                 or (str(cut.get("shot")) == "insert" and not cut.get("characters"))):
-            nodes.append((cx, cy, "물건"))
+            from .composition import _object_box
+            ob = _object_box(cut, [float(v) for v in bb],
+                             [t for t in (conti.get("texts") or [])
+                              if int(t.get("panel_ref") or 0) == n])
+            if ob:
+                nodes.append(((ob[0] + ob[2]) / 2, (ob[1] + ob[3]) / 2, "물건"))
+            else:
+                nodes.append((cx, cy, "물건"))
         elif cut.get("bg") and not cut.get("characters") and str(cut.get("shot")) != "insert":
             nodes.append((cx, float(bb[1]) + chh * 0.15, "배경"))
         # the cut's declared reading order (normalized to the placed boxes):
-        # figures and their lines in the order the page actually reads
-        ids = [str(x) for x in (cut.get("dialogue") or []) if str(x) in by_id]
+        # figures and their lines in the order the page actually reads.
+        # EVERY carrier of the cut is a flow node, whatever its kind:
+        # narration, sfx, thought/shout, dialogue, sign and title alike -
+        # a carrier the dialogue list forgot is still read, so it is still
+        # judged. Declared order is kind_rank (the composition order) with
+        # the panel's dialogue sequence breaking ties inside one kind.
+        kind_rank = {"narration": 0, "sfx": 1, "thought": 2, "shout": 2,
+                     "dialogue": 3}
+        dialogue_ids = [str(x) for x in (cut.get("dialogue") or [])
+                        if str(x) in by_id]
+        dial_pos = {tid: i for i, tid in enumerate(dialogue_ids)}
+        mine = [t for t in (conti.get("texts") or [])
+                if int(t.get("panel_ref") or 0) == n]
+        mine.sort(key=lambda t: (
+            kind_rank.get(str(t.get("kind") or "").lower(), 4),
+            dial_pos.get(str(t.get("id")), len(dialogue_ids))))
+        ids = [str(t.get("id")) for t in mine]
+        for tid in dialogue_ids:
+            if tid not in ids:
+                ids.append(tid)
         remaining_text = list(ids)
         for b in [str(x) for x in (cut.get("beats") or [])]:
             if b == "text":
@@ -379,6 +519,12 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
             if hb is not None and cid not in used:
                 used.add(cid)
                 nodes.append(((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2, "인물"))
+        # no figure is exempt either: a head the beats and the character
+        # list both forgot still stands in the cut and is still read.
+        for fid, hb in head_by_id.items():
+            if fid not in used:
+                used.add(fid)
+                nodes.append(((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2, "인물"))
         for tid in ids:
             t = by_id[tid]
             box = t.get("bbox")
@@ -390,7 +536,7 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
         # line that moves back to the right inside a cut is the same failure as
         # two balloons in the wrong order.
         # (no filter: 물건/배경 markers are entities the line passes through)
-        for a, b in zip(nodes, nodes[1:]):
+        for seg, (a, b) in enumerate(zip(nodes, nodes[1:])):
             dx = b[0] - a[0]
             dy = b[1] - a[1]
             tol_x = max(0.006, cw * 0.05)
@@ -402,9 +548,22 @@ def over_heads(conti: dict, project: dict) -> list[dict]:
                     else f"page {conti.get('page', '?')} panel {n}",
                     "the reading order moves upward - every node in a cut is "
                     "read top to bottom"))
-            elif (abs(dy) < chh * 0.25
-                  and ((reading != "ltr" and dx > tol_x)
-                       or (reading == "ltr" and dx < -tol_x))):
+            elif (((reading != "ltr" and dx > tol_x)
+                   or (reading == "ltr" and dx < -tol_x))
+                  and (abs(dy) < chh * 0.25
+                       or (a[2] == "인물" and abs(dx) > abs(dy))
+                       or (seg == 0 and a[2] in ("물건", "배경")))):
+                # a figure -> carrier step is not a row reset: when the
+                # speaker's own line sits back on the reading-start side of
+                # the head (right of it for RTL) and the rightward move
+                # dominates the downward one, the line doubles back - a
+                # drop that is mostly sideways is not a new row. Nor is the
+                # cut's first step from its scene marker: a row reset needs
+                # a row before it, so a drop away from the marker that also
+                # moves back against the reading direction doubles back no
+                # matter how far down it lands - the reader starts at the
+                # marker and is sent back the way they came. No carrier kind
+                # is exempt from that first step.
                 out.append(issue(
                     "error", "flow.reversed",
                     b[2] if b[2] not in ("인물", "물건", "배경")

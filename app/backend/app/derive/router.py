@@ -206,12 +206,13 @@ def _attach_refs(model: dict, conti: dict) -> None:
     """
     width = float(model.get("width") or 1)
     height = float(model.get("height") or 1)
-    boxes: list[tuple[list[float], str, bool, str]] = []
+    boxes: list[tuple[list[float], str, bool, str, str]] = []
     for t in conti.get("texts", []):
         r = t.get("bbox_ratio") or t.get("bbox")
         if isinstance(r, list) and len(r) == 4:
             boxes.append(([float(v) for v in r], str(t.get("id")),
-                          bool(t.get("vertical")), str(t.get("speaker") or "")))
+                          bool(t.get("vertical")), str(t.get("speaker") or ""),
+                          str(t.get("kind") or "").lower()))
     if not boxes:
         return
     for s in model.get("shapes", []):
@@ -219,14 +220,15 @@ def _attach_refs(model: dict, conti: dict) -> None:
             continue
         box = [s["x"] / width, s["y"] / height,
                (s["x"] + s["w"]) / width, (s["y"] + s["h"]) / height]
-        best, best_d, best_v, best_sp = None, 1e9, False, ""
-        for b, tid, vertical, speaker in boxes:
+        best, best_d, best_v, best_sp, best_k = None, 1e9, False, "", ""
+        for b, tid, vertical, speaker, kind in boxes:
             dist = sum(abs(b[i] - box[i]) for i in range(4))
             if dist < best_d:
-                best, best_d, best_v, best_sp = tid, dist, vertical, speaker
+                best, best_d, best_v, best_sp, best_k = tid, dist, vertical, speaker, kind
         if best is not None and best_d <= 0.06:
             s["ref"] = best
             s["speaker"] = best_sp
+            s["text_kind"] = best_k
             # the conti declares whether the words run down the box; the
             # renderer must not re-infer it from the box's proportions
             s["vertical"] = best_v

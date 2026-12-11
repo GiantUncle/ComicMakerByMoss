@@ -297,6 +297,25 @@ export default function StepStory({
         </div>
       </div>
 
+      <div className="story-cols">
+      <div className="card stack">
+        <div className="field" style={{ marginBottom: 0 }}>
+          <label htmlFor="story-text">현재 원문</label>
+          <textarea
+            id="story-text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={"소설 본문을 붙여넣거나, 어떤 이야기인지 적어주세요."}
+            spellCheck={false}
+            style={{ minHeight: 320, fontFamily: "inherit", lineHeight: 1.6 }}
+          />
+        </div>
+
+        {(error || localError) && <Note tone="bad">{error || localError}</Note>}
+        {(note || localNote) && <Note tone="ok">{note || localNote}</Note>}
+      </div>
+
+      <div className="stack-tight">
       <div className="card stack-tight">
         <div className="between" style={{ alignItems: "center", gap: "var(--s-2)", flexWrap: "wrap" }}>
           <strong style={{ fontSize: "var(--text-sm)" }}>AI 원고 판정 — 페이지 수·컷 범위</strong>
@@ -383,23 +402,6 @@ export default function StepStory({
         {assessError && <Note tone="bad">{assessError}</Note>}
       </div>
 
-      <div className="card stack">
-        <div className="field" style={{ marginBottom: 0 }}>
-          <label htmlFor="story-text">현재 원문</label>
-          <textarea
-            id="story-text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={"소설 본문을 붙여넣거나, 어떤 이야기인지 적어주세요.\n예: 심야 토크쇼 진행자가 매일 밤 다른 손님을 맞는데, 어느 날 손님이 전부 퇴근 복장의 직장인이다."}
-            spellCheck={false}
-            style={{ minHeight: 320, fontFamily: "inherit", lineHeight: 1.6 }}
-          />
-        </div>
-
-        {(error || localError) && <Note tone="bad">{error || localError}</Note>}
-        {(note || localNote) && <Note tone="ok">{note || localNote}</Note>}
-      </div>
-
       <div className="card stack-tight">
         <button type="button" className="btn" onClick={() => setAdding(!adding)} aria-expanded={adding} style={{ justifyContent: "flex-start" }}>
           {adding ? "접기" : "다른 에피소드 추가"}
@@ -416,6 +418,8 @@ export default function StepStory({
             />
           </div>
         )}
+      </div>
+      </div>
       </div>
 
       {assessOpen && (

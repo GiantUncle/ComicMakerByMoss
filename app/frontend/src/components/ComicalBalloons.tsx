@@ -16,9 +16,12 @@ import { carrierSpec } from "../lib/carriers";
 export default function ComicalBalloons({
   model,
   showLettering = true,
+  colorCode = false,
 }: {
   model: PreviewModel;
   showLettering?: boolean;
+  /** colour-code view: balloons drawn blue. A view aid only. */
+  colorCode?: boolean;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
   // the balloon is drawn in pixels at the current zoom: a resize (zoom, fit,
@@ -75,7 +78,7 @@ export default function ComicalBalloons({
         `top:${(s.y / height) * 100}%;` +
         `width:calc(${(s.w / width) * 100}% + 2px);` +
         `font:500 ${pageFont * sy}px/${vertical ? 1.15 : 1.3} var(--font-sans);` +
-        `color:${showLettering ? "var(--panel-ink)" : "transparent"};` +
+        `color:${showLettering ? (colorCode ? "#1d4ed8" : "var(--panel-ink)") : "transparent"};` +
         "text-align:center;white-space:pre-wrap;overflow-wrap:normal;" +
         "word-break:keep-all;line-break:strict;padding:0;";
       if (vertical) el.style.writingMode = "vertical-rl";
@@ -83,7 +86,7 @@ export default function ComicalBalloons({
 
       const er = el.getBoundingClientRect();
       const spec = Bubble.getDefaultBubbleSpec(el, style);
-      spec.backgroundColors = ["#ffffff"];
+      spec.backgroundColors = [colorCode ? "#dbeafe" : "#ffffff"];
       spec.shadowOffset = 0;
       const panel = panels
         .filter((p) =>
@@ -240,7 +243,7 @@ export default function ComicalBalloons({
         // already stopped
       }
     };
-  }, [model, size, showLettering]);
+  }, [model, size, showLettering, colorCode]);
 
   return (
     <div

@@ -500,6 +500,7 @@ function ContiBlockView({
         )}
       </div>
       {sheetIssues && sheetIssues.length > 0 && <IssueList issues={sheetIssues} />}
+      <div className="conti-grid">
       {rows.map((r) => {
         const boxes = r.template_suggestion ? layouts.get(r.template_suggestion) : undefined;
         const conti = r.conti;
@@ -550,7 +551,7 @@ function ContiBlockView({
                 {panels.length > 0 && (
                   <div>
                     <div className="muted" style={{ fontSize: "var(--text-sm)", fontWeight: 600, marginBottom: 4 }}>컷</div>
-                    <div className="rows">
+                    <div className="rows rows--grid">
                       {panels.map((p: any) => (
                         <div key={p.n} className="card" style={{ padding: "8px 10px", fontSize: "var(--text-sm)" }}>
                           <div className="row" style={{ gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
@@ -569,7 +570,7 @@ function ContiBlockView({
                 {texts.length > 0 && (
                   <div>
                     <div className="muted" style={{ fontSize: "var(--text-sm)", fontWeight: 600, marginBottom: 4 }}>텍스트 (대사/내레이션/효과음)</div>
-                    <div className="rows">
+                    <div className="rows rows--grid">
                       {texts.map((tx: any) => {
                         const ko = Array.isArray(tx.lines?.ko) ? tx.lines.ko.join(" / ") : "";
                         const en = Array.isArray(tx.lines?.en) ? tx.lines.en.join(" / ") : "";
@@ -625,6 +626,7 @@ function ContiBlockView({
           </article>
         );
       })}
+      </div>
     </div>
   );
 }
@@ -744,7 +746,7 @@ function ComicPlanMade({
       <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
         한 페이지 = 한 프레임(정지 장면). 컷 분할은 없습니다 — 프레임마다 ‘무엇이 달라지는지’가 흐름입니다.
       </span>
-      <div className="rows">
+      <div className="rows rows--grid">
         {rows.map((r: any) => (
           <article
             key={r.page}

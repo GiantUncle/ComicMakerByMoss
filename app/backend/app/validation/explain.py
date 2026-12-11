@@ -576,6 +576,7 @@ def explain_issues(slug: str, ep: str, issues: list[dict],
 
 
 WORKFLOW = """\
+0. 세션 시작: mcp_guide의 session_protocol + fixing_errors를 먼저 읽는다. 프로젝트 작업(읽기·탐색·시뮬레이션·쓰기)은 전부 MCP 도구로만 한다. 임시 스크립트/직접 파일 편집으로 탐색하지 마라. 주장은 범위(등록 오류 vs 시각 품질)를 명시하고, 수치는 이번 세션 verify_run에서만 인용한다.
 1. verify_run {slug, ep} - 그룹과 next를 읽는다.
 2. issues_explain {slug, ep, codes?, pages?} - 각 오류의 why/evidence/fix.
 3. fix.options를 순서대로 실행한다 (tool + args + edit).

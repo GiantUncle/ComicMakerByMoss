@@ -588,6 +588,16 @@ def place_candidates(slug: str, ep: str, page: int,
             bcx = (box[0] + box[2]) / 2
             if not narration_only and abs(bcx - cut_cx) <= cw * 0.10:
                 return False
+            # balloons stack from the top of the cut: a placement entirely
+            # below the speaker's head is infeasible while the top is free
+            # (another balloon already above the head, or a chained piece,
+            # is a legitimate stack and stays allowed)
+            if (speaker_fig and kind in ("dialogue", "thought", "shout")
+                    and not str(t.get("chain") or "")):
+                hb = speaker_fig["head"]
+                if box[1] > float(hb[3]) and not any(
+                        ob[1] < float(hb[1]) for _oid, ob in others):
+                    return False
             area_box = units.area(box)
             covered = 0
             for f in figs:
